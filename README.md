@@ -1,0 +1,2 @@
+# EMCdeskCompanion
+Hackathon karlsruhe
