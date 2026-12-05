@@ -52,6 +52,37 @@ Values used (set up on 2026-12-05 through the ElevenLabs MCP server instead of b
 - Tools: the 7 client tools from `agent/tools.json` + End call; overrides `first_message` and `text_only` enabled; first-message interruptions disabled
 - First sync kept the 7 tools and End call attached: yes (2026-12-05, `Synced prompt (5446 chars)`, `Client tools attached: 7 | system tools: end_call`)
 
+## Events: iPhone Shortcut and manual triggers
+
+The brain listens on `0.0.0.0:8765` (`HTTP_PORT`). Laptop and iPhones must be on the same network (the demo phone's hotspot).
+
+| Request | Effect |
+|---|---|
+| `POST /event` `{"type": "app_open", "app": "TikTok"}` | Logs `Opened TikTok` under `## Phone`; starts a conversation unless one is running or the cooldown (`EVENT_COOLDOWN_MIN`, `0` = off) hasn't passed. Replies `{"logged": true, "count": n, "triggered": bool}` |
+| `POST /trigger/{morning,evening,talk}` | Starts that conversation now. Replies `{"triggered": bool}` |
+| `GET /health` | `ok` |
+
+Without a phone (also the stage fallback):
+
+```bash
+python scripts/fake_events.py TikTok              # one app-open event
+curl -X POST localhost:8765/trigger/evening       # skip waiting for 20:00
+```
+
+### iPhone Shortcut (once per phone)
+
+1. Find the laptop's IP: `ipconfig getifaddr en0`.
+2. On the iPhone: **Shortcuts → Automation → New Automation → App**. Pick **TikTok**, choose **Is Opened**, and **Run Immediately** (not "Ask Before Running"). Next.
+3. **New Blank Automation → Add Action → Get Contents of URL**:
+   - URL: `http://<laptop-ip>:8765/event`
+   - Show More → Method: **POST**
+   - Request Body: **JSON**; add a Text field `type` = `app_open` and a Text field `app` = `TikTok`.
+4. Save. Open TikTok: the brain's terminal shows the POST and today's daily note gets `- HH:MM Opened TikTok` under `## Phone`.
+
+If nothing arrives, check that the phone and laptop are on the same hotspot, the macOS firewall allows incoming connections for Python, and `curl http://<laptop-ip>:8765/health` works from another device. (Not verified on a real phone yet.)
+
+Morning (`MORNING_TIME`, default 08:30) and evening (`EVENING_TIME`, default 20:00) briefings start by themselves once per day.
+
 ## Demo vault
 
 `vault_seed/` holds the demo history: `Me.md`, `Commitments.md` (2 done, 2 open, one overdue), `Projects/Robot arm.md` and three daily notes with logs and TikTok opens. Set `VAULT_PATH` in `.env` to a folder used only for the demo, then:
