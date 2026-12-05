@@ -65,7 +65,7 @@ When `agent/tools.json` changes (a new tool, a new description), push it with `p
 Values used (set up on 2026-12-05 through the ElevenLabs MCP server instead of by hand; same settings as the steps above):
 - Agent: `EMC Desk Companion`, `AGENT_ID=agent_4701m91ys1nke438bdybdexw0mn4` (in Manuel's ElevenLabs workspace; an API key from that workspace is needed to use it)
 - LLM: `claude-haiku-5-5`, reasoning effort `none`
-- Voice: the workspace default agent voice (`cjVigY5qzO86Huf0OWal`), to be replaced once the personality is decided
+- Voice: library voice "Wyman - Conversational, Relaxed, Podcast" (`OF8aycveTXJGiYWzf5IN`), TTS `eleven_v4_turbo`, chosen 2026-12-05 for the tough-coach personality (replaced the workspace default `cjVigY5qzO86Huf0OWal`)
 - Tools: the 9 client tools from `agent/tools.json` + End call (`log_briefing` and `reschedule_commitment` added 2026-12-05 with `sync_tools.py`); overrides `first_message` and `text_only` enabled; first-message interruptions disabled
 - First sync kept the 7 tools and End call attached: yes (2026-12-05, `Synced prompt (5446 chars)`, `Client tools attached: 7 | system tools: end_call`)
 
