@@ -201,3 +201,11 @@ def test_read_truncates_and_refuses_escape(vault):
     assert vault.read("big.md", max_chars=10000) == "a" * 5000
     with pytest.raises(VaultPathError):
         vault.read("../x")
+
+
+def test_reschedule_commitment_keeps_id_and_text(vault):
+    from datetime import date
+    vault.add_commitment("Order servo", date(2026, 12, 6))
+    assert vault.reschedule_commitment("c1", date(2026, 12, 7))
+    assert vault.commitments_path.read_text(encoding="utf-8").splitlines()[-1] == "- [ ] Order servo (due 2026-12-07) ^c1"
+    assert not vault.reschedule_commitment("c2", date(2026, 12, 7))

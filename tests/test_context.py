@@ -41,7 +41,7 @@ def test_dynamic_variables_include_vault_data(vault):
     assert "- 18:30 Shipped the vault" in v["yesterday"]
     assert "^c1" in v["open_commitments"] and "Order servo" in v["open_commitments"]
     assert "Wants to ship the robot" in v["profile"]
-    assert v["trigger"] == "Evening review."
+    assert v["trigger"] == "Evening review. Phone opens logged today: none."
 
 
 def test_done_commitments_are_not_in_context(vault):
@@ -64,7 +64,7 @@ def test_app_open_trigger_counts(vault):
     d = describe_trigger(trig, vault, NOW)
     assert "TikTok" in d and "2 times" in d
     assert d == "Phone event: the user opened TikTok (2 times today)."
-    assert first_message_for(trig, vault, NOW) == "TikTok again? That's 2 times today. What are you supposed to be doing?"
+    assert first_message_for(trig, vault, NOW) == "TikTok. Again. That's 2 times today. What are you supposed to be doing?"
 
 
 def test_app_open_first_time_reads_sensibly(vault):
@@ -86,11 +86,28 @@ def test_talk_has_no_first_message(vault):
 
 def test_morning_and_evening_first_messages(vault):
     assert first_message_for(Trigger("morning"), vault, NOW) == (
-        "Morning. What are the three things you're getting done today?"
+        "Morning. Three things you're getting done today. Go."
     )
     vault.add_commitment("a", date(2026, 12, 5))
     vault.add_commitment("b", date(2026, 12, 5))
     assert first_message_for(Trigger("evening"), vault, NOW) == (
-        "Day's done. You had 2 open commitments. Let's go through them."
+        "Day's over. You had 2 open commitments. Let's see what actually got done."
     )
     assert describe_trigger(Trigger("morning"), vault, NOW) == "Morning briefing."
+
+
+def test_evening_first_message_for_one_and_none(vault):
+    assert "nothing was on your list" in first_message_for(Trigger("evening"), vault, NOW)
+    vault.add_commitment("a", date(2026, 12, 5))
+    assert first_message_for(Trigger("evening"), vault, NOW) == "Day's over. One open commitment. Let's see if it got done."
+
+
+def test_evening_trigger_lists_todays_phone_opens_only(vault):
+    from datetime import timedelta
+    vault.log_phone("Instagram", NOW - timedelta(days=1))  # yesterday must not count
+    vault.log_phone("Instagram", NOW)
+    vault.log_phone("TikTok", NOW)
+    vault.log_phone("Instagram", NOW)
+    assert describe_trigger(Trigger("evening"), vault, NOW) == (
+        "Evening review. Phone opens logged today: Instagram 2, TikTok 1."
+    )

@@ -72,7 +72,7 @@ def test_prompt_has_sections_in_order_and_all_variables():
     spec.loader.exec_module(sync_agent)
     prompt = sync_agent.build_prompt()
     headings = re.findall(r"^# (\w[\w ]*)$", prompt, flags=re.M)
-    assert headings == ["Role", "Context", "Saving", "Briefings", "Phone events", "Speech", "Safety"]
+    assert headings == ["Role", "Rules", "Context", "Saving", "Briefings", "Phone events", "Speech", "Safety"]
     for var in ("now", "trigger", "profile", "open_commitments", "today", "yesterday"):
         assert "{{" + var + "}}" in prompt
     assert set(re.findall(r"\{\{(\w+)\}\}", prompt)) == {"now", "trigger", "profile", "open_commitments", "today", "yesterday"}

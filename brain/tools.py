@@ -22,8 +22,10 @@ log = logging.getLogger(__name__)
 
 TOOL_NAMES = (
     "log_to_daily",
+    "log_briefing",
     "add_commitment",
     "complete_commitment",
+    "reschedule_commitment",
     "search_notes",
     "read_note",
     "update_profile",
@@ -32,6 +34,9 @@ TOOL_NAMES = (
 MOOD_GESTURE = {"angry": "shake", "happy": "nod", "sad": "rest"}
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+# The vault already stamps each line with the time; drop clock times the agent adds itself
+# ("Opened Instagram at 11:53", "11:53 Opened Instagram", "(at 11:53)").
+_CLOCK_TIME = re.compile(r"\s*\(?\b(?:at|around|@)?\s*\d{1,2}:\d{2}(?:\s*[ap]\.?m\.?)?\b\)?", re.IGNORECASE)
 
 Handler = Callable[[dict], str]
 
@@ -54,6 +59,14 @@ def _parse_due(raw: str) -> date:
         except ValueError:
             pass
     raise ToolError(f"due must be a real date in YYYY-MM-DD format, got '{raw or 'nothing'}'.")
+
+
+def _log_text(raw: str) -> str:
+    text = _CLOCK_TIME.sub("", raw)
+    text = re.sub(r"\s+([.,;!?])", r"\1", " ".join(text.split())).strip(" ,;")
+    if not text:
+        raise ToolError("text must say what happened, not only a time.")
+    return text
 
 
 def _normalize_id(raw: str) -> str:
@@ -82,8 +95,12 @@ def make_handlers(
     vault: Vault, body: "Body", clock: Callable[[], datetime] = datetime.now
 ) -> dict[str, Handler]:
     def log_to_daily(p: dict) -> str:
-        vault.log(_param(p, "text"), clock())
+        vault.log(_log_text(_param(p, "text")), clock())
         return "Saved to today's log."
+
+    def log_briefing(p: dict) -> str:
+        vault.log_briefing(_log_text(_param(p, "text")), clock())
+        return "Saved to today's briefings."
 
     def add_commitment(p: dict) -> str:
         text = _param(p, "text")
@@ -95,6 +112,13 @@ def make_handlers(
         cid = _normalize_id(_param(p, "id"))
         if vault.complete_commitment(cid):
             return f"Marked {cid} done."
+        return f"Error: no open commitment {cid}."
+
+    def reschedule_commitment(p: dict) -> str:
+        cid = _normalize_id(_param(p, "id"))
+        due = _parse_due(str(p.get("due") or "").strip())
+        if vault.reschedule_commitment(cid, due):
+            return f"Moved {cid} to {due.isoformat()}."
         return f"Error: no open commitment {cid}."
 
     def search_notes(p: dict) -> str:
@@ -120,8 +144,10 @@ def make_handlers(
 
     fns = {
         "log_to_daily": log_to_daily,
+        "log_briefing": log_briefing,
         "add_commitment": add_commitment,
         "complete_commitment": complete_commitment,
+        "reschedule_commitment": reschedule_commitment,
         "search_notes": search_notes,
         "read_note": read_note,
         "update_profile": update_profile,
