@@ -1,0 +1,119 @@
+[
+  {
+    "type": "client",
+    "name": "log_to_daily",
+    "description": "Save one short fact to today's daily log, without asking first. Use it for things worth remembering later: what the user did, decided, finished, who they met, problems, excuses, reasons they gave. One fact per call, written in third person past or present tense, e.g. 'Call with a teammate about the arm: servo too weak.' Do not log small talk or things already in today's note.",
+    "expects_response": true,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "The fact to save, one short sentence. No time stamp, the tool adds it."
+        }
+      },
+      "required": ["text"]
+    }
+  },
+  {
+    "type": "client",
+    "name": "add_commitment",
+    "description": "Save a promise the user made (something they will do by a date). Only call this after the user said yes to saving it. Returns the new commitment id.",
+    "expects_response": true,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "What the user will do, as a short imperative, e.g. 'Order a bigger servo'."
+        },
+        "due": {
+          "type": "string",
+          "description": "Due date as YYYY-MM-DD, computed from {{now}}. 'Today' is the date in {{now}}; 'by Monday' is the next Monday after it."
+        }
+      },
+      "required": ["text", "due"]
+    }
+  },
+  {
+    "type": "client",
+    "name": "complete_commitment",
+    "description": "Tick an open commitment as done once the user confirms they did it. Use the id from the open commitments list (the ^c3 at the end of a line means id c3).",
+    "expects_response": true,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Commitment id like c3, from the open commitments list."
+        }
+      },
+      "required": ["id"]
+    }
+  },
+  {
+    "type": "client",
+    "name": "search_notes",
+    "description": "Keyword search over all notes (daily logs, commitments, profile). Use it before answering any question about the past that the context above does not cover. Returns up to 5 lines of 'path: snippet'.",
+    "expects_response": true,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "One to three keywords, e.g. 'servo' or 'gym Monday'. Words shorter than 3 letters are ignored."
+        }
+      },
+      "required": ["query"]
+    }
+  },
+  {
+    "type": "client",
+    "name": "read_note",
+    "description": "Read a whole note when a search snippet is not enough. Long notes are truncated.",
+    "expects_response": true,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "The note's path exactly as search_notes returned it, e.g. 'Daily/2026-12-04.md'."
+        }
+      },
+      "required": ["path"]
+    }
+  },
+  {
+    "type": "client",
+    "name": "update_profile",
+    "description": "Add a lasting fact about the user to their profile: a goal, a habit they want to build, something they want to be called out on. Only call this after the user said yes to saving it.",
+    "expects_response": true,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "The fact, one short sentence, e.g. 'Wants to go to the gym three times a week.'"
+        }
+      },
+      "required": ["text"]
+    }
+  },
+  {
+    "type": "client",
+    "name": "set_mood",
+    "description": "Change the robot's face when your emotion changes. Angry also shakes the head, happy nods, sad rests.",
+    "expects_response": false,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "mood": {
+          "type": "string",
+          "description": "The face to show.",
+          "enum": ["neutral", "happy", "angry", "sad", "tired", "listening", "thinking", "talking"]
+        }
+      },
+      "required": ["mood"]
+    }
+  }
+]
