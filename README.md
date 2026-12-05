@@ -51,3 +51,14 @@ Values used (set up on 2026-12-05 through the ElevenLabs MCP server instead of b
 - Voice: the workspace default agent voice (`cjVigY5qzO86Huf0OWal`), to be replaced once the personality is decided
 - Tools: the 7 client tools from `agent/tools.json` + End call; overrides `first_message` and `text_only` enabled; first-message interruptions disabled
 - First sync kept the 7 tools and End call attached: yes (2026-12-05, `Synced prompt (5446 chars)`, `Client tools attached: 7 | system tools: end_call`)
+
+## Demo vault
+
+`vault_seed/` holds the demo history: `Me.md`, `Commitments.md` (2 done, 2 open, one overdue), `Projects/Robot arm.md` and three daily notes with logs and TikTok opens. Set `VAULT_PATH` in `.env` to a folder used only for the demo, then:
+
+```bash
+python scripts/reset_vault.py          # shows the target, asks y/N
+python scripts/reset_vault.py --yes    # before a rehearsal or the demo
+```
+
+It deletes everything in `VAULT_PATH` except `.obsidian/` and copies the seed in. Dates are shifted automatically so the three daily notes are the three days before today (or before `--as-of YYYY-MM-DD`) and today's note starts empty; no renaming by hand. It refuses `/`, your home folder, the repo and any git repository.
