@@ -1,69 +1,124 @@
+// LES OREILLES
+//
+// Chaque oreille a une position actuelle (pos) et une position voulue (cible).
+// Toutes les PAS_MS millisecondes, pos avance vers cible d'au plus PAS unités, et on l'envoie
+// au servo. Un geste est une liste d'étapes : "mettre les cibles à X % et attendre N ms".
 #include "ears.h"
 #include "config.h"
 
-namespace {
-using Step = Ears::Step;
-
-// Edit these to change the choreography. Values: -100 down .. 0 straight .. +100 up.
-const Step NOD[]   = {{60, 60, 180}, {0, 0, 180}, {60, 60, 180}, {0, 0, 220}};
-const Step SHAKE[] = {{60, -60, 160}, {-60, 60, 200}, {60, -60, 200}, {-60, 60, 200}, {0, 0, 200}};
-const Step WAVE[]  = {{80, 0, 180}, {-20, 0, 180}, {80, 0, 180}, {-20, 0, 180}, {80, 0, 180}, {0, 0, 250}};
-const Step FLEX[]  = {{100, 100, 250}, {100, 100, 1200}, {0, 0, 400}};
-const Step REST[]  = {{-70, -70, 700}};  // stays down until the next gesture
-
-struct Named {
-  const char* name;
-  const Step* steps;
-  uint8_t count;
+// ---------- Les gestes (à modifier librement) ----------
+// gauche / droite en % : 100 = HAUT, 0 = CENTRE, -100 = BAS. tenir = durée de l'étape en ms.
+struct Etape {
+  int8_t gauche, droite;
+  uint16_t tenir;
 };
-#define G(n, a) {n, a, sizeof(a) / sizeof(a[0])}
-const Named GESTURES[] = {G("nod", NOD), G("shake", SHAKE), G("wave", WAVE),
-                          G("flex", FLEX), G("rest", REST)};
-#undef G
-}  // namespace
 
-int16_t Ears::toRaw(int side, int8_t v) {
-  int32_t raw = EAR_CENTER[side] + (int32_t)EAR_DIR[side] * v * EAR_RANGE / 100;
-  return (int16_t)constrain(raw, EAR_MIN, EAR_MAX);
+const Etape NOD[]   = {{60, 60, 250}, {0, 0, 250}, {60, 60, 250}, {0, 0, 300}};            // battent ensemble
+const Etape SHAKE[] = {{60, -60, 250}, {-60, 60, 300}, {60, -60, 300}, {-60, 60, 300}, {0, 0, 300}};  // alternent
+const Etape WAVE[]  = {{80, 0, 200}, {-20, 0, 200}, {80, 0, 200}, {-20, 0, 200}, {0, 0, 250}};      // gauche seule
+const Etape FLEX[]  = {{100, 100, 1500}, {0, 0, 400}};                                    // dressées puis retour
+const Etape REST[]  = {{-70, -70, 600}};                                                  // baissées, restent en bas
+
+struct Geste {
+  const char* nom;
+  const Etape* etapes;
+  uint8_t nombre;
+};
+#define GESTE(nom, liste) {nom, liste, sizeof(liste) / sizeof(liste[0])}
+const Geste GESTES[] = {GESTE("nod", NOD), GESTE("shake", SHAKE), GESTE("wave", WAVE),
+                        GESTE("flex", FLEX), GESTE("rest", REST)};
+
+// ---------- État ----------
+const uint8_t IDS[2]    = {ID_GAUCHE, ID_DROITE};
+const int16_t CENTRE[2] = {GAUCHE_CENTRE, DROITE_CENTRE};
+const int16_t HAUT[2]   = {GAUCHE_HAUT, DROITE_HAUT};
+const int16_t BAS[2]    = {GAUCHE_BAS, DROITE_BAS};
+
+static int16_t pos[2], cible[2];
+static uint32_t prochainPas = 0;
+
+static const Etape* etapes = nullptr;  // geste en cours (nullptr = aucun)
+static uint8_t nombreEtapes = 0, etapeSuivante = 0;
+static uint32_t finEtape = 0;
+
+// ---------- Envoi au servo (protocole Feetech SCS, comme tests/servo_test) ----------
+static void envoyerPosition(uint8_t id, int position, uint16_t dureeMs) {
+  uint8_t data[7] = {42,  // registre "position voulue"
+                     (uint8_t)(position >> 8), (uint8_t)position,
+                     (uint8_t)(dureeMs >> 8), (uint8_t)dureeMs,
+                     0, 0};
+  uint8_t longueur = 7 + 2;
+  uint8_t somme = id + longueur + 0x03;  // 0x03 = "écrire"
+  Serial0.write(0xFF);
+  Serial0.write(0xFF);
+  Serial0.write(id);
+  Serial0.write(longueur);
+  Serial0.write(0x03);
+  for (int i = 0; i < 7; i++) {
+    Serial0.write(data[i]);
+    somme += data[i];
+  }
+  Serial0.write((uint8_t)~somme);
 }
 
-void Ears::go(int8_t left, int8_t right, uint16_t ms) {
-  const uint8_t ids[2] = {EAR_LEFT_ID, EAR_RIGHT_ID};
-  const int16_t pos[2] = {toRaw(0, left), toRaw(1, right)};
-  bus_.syncWritePos(ids, pos, ms);
+// % -> position brute, toujours entre HAUT et BAS.
+static int16_t pourcentVersPosition(int cote, int pourcent) {
+  pourcent = constrain(pourcent, -100, 100);
+  int16_t extreme = pourcent >= 0 ? HAUT[cote] : BAS[cote];
+  return CENTRE[cote] + (int32_t)(extreme - CENTRE[cote]) * abs(pourcent) / 100;
 }
 
-void Ears::begin() {
-  steps_ = nullptr;
-  go(0, 0, 500);
+// ---------- Fonctions publiques ----------
+void earsBegin() {
+  Serial0.begin(BUS_BAUD, SERIAL_8N1, BUS_RX, BUS_TX);
+  for (int c = 0; c < 2; c++) {
+    pos[c] = cible[c] = CENTRE[c];
+    envoyerPosition(IDS[c], pos[c], 500);  // position de départ inconnue : on y va doucement
+  }
 }
 
-bool Ears::play(const String& gesture) {
-  for (const auto& g : GESTURES) {
-    if (gesture == g.name) {
-      steps_ = g.steps;
-      count_ = g.count;
-      index_ = 0;
-      nextAt_ = millis();
-      update(nextAt_);
+bool earsPlay(String gesture) {
+  gesture.toLowerCase();
+  for (const Geste& g : GESTES) {
+    if (gesture == g.nom) {
+      etapes = g.etapes;
+      nombreEtapes = g.nombre;
+      etapeSuivante = 0;
+      finEtape = millis();  // première étape tout de suite
       return true;
     }
   }
   return false;
 }
 
-void Ears::raw(uint8_t id, int16_t pos) {
-  steps_ = nullptr;
-  bus_.writePos(id, constrain(pos, EAR_MIN, EAR_MAX), 300);
+void earsRaw(uint8_t id, int position) {
+  etapes = nullptr;  // arrête le geste en cours
+  for (int c = 0; c < 2; c++) {
+    if (IDS[c] == id) cible[c] = constrain(position, 0, 1023);
+  }
 }
 
-void Ears::update(uint32_t now) {
-  if (!steps_ || (int32_t)(now - nextAt_) < 0) return;
-  if (index_ >= count_) {
-    steps_ = nullptr;
-    return;
+void earsUpdate() {
+  uint32_t maintenant = millis();
+
+  // Geste : passer à l'étape suivante quand la précédente est finie.
+  if (etapes && (int32_t)(maintenant - finEtape) >= 0) {
+    if (etapeSuivante < nombreEtapes) {
+      const Etape& e = etapes[etapeSuivante++];
+      cible[0] = pourcentVersPosition(0, e.gauche);
+      cible[1] = pourcentVersPosition(1, e.droite);
+      finEtape = maintenant + e.tenir;
+    } else {
+      etapes = nullptr;
+    }
   }
-  const Step& s = steps_[index_++];
-  go(s.left, s.right, s.ms);
-  nextAt_ = now + s.ms;
+
+  // Pas d'envoi : avancer d'au plus PAS vers la cible, toutes les PAS_MS.
+  if ((int32_t)(maintenant - prochainPas) < 0) return;
+  prochainPas = maintenant + PAS_MS;
+  for (int c = 0; c < 2; c++) {
+    if (pos[c] == cible[c]) continue;
+    pos[c] += constrain(cible[c] - pos[c], -PAS, PAS);
+    envoyerPosition(IDS[c], pos[c], PAS_MS);
+  }
 }

@@ -4,7 +4,7 @@
     python firmware/tools/body_console.py            # finds the Nano ESP32 by itself
     python firmware/tools/body_console.py COM5       # or give the port
 
-Type a mood (happy), a gesture (nod), or any raw command (SERVO SCAN, LOOK 50 0).
+Type a mood (happy), a gesture (nod), or any raw command (LOOK NE, LAUGH, MIRE).
 `demo` plays every mood and gesture, `ports` lists serial ports, `quit` exits.
 Everything the board sends (READY, BTN, # info lines) is printed as it arrives.
 Close the Arduino Serial Monitor first: only one program can open the port.

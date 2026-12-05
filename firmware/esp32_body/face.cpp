@@ -1,175 +1,220 @@
+// L'ÉCRAN : code de tests/face_test, rangé dans des fonctions.
 #include "face.h"
 #include "config.h"
+#include <SPI.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_ST7735.h>
 
-namespace {
-constexpr int W = 160, H = 128;  // landscape
-constexpr int EYE_GAP = 72;      // distance between eye centres
-constexpr uint16_t BG = ST77XX_BLACK;
-constexpr uint16_t BLINK_MS = 160;
+static Adafruit_ST7735 tft(TFT_CS, TFT_DC, TFT_RST);
 
-float approach(float v, float target, float k) { return v + (target - v) * k; }
-}  // namespace
+// RoboEyes dessine en noir et blanc (0 / 1) avec clearDisplay() et display(),
+// comme sur un écran OLED. Cette classe lui offre ça : il dessine dans une image
+// 1 bit en mémoire, et display() l'envoie sur le TFT dans la couleur de l'humeur.
+class EyeCanvas : public GFXcanvas1 {
+ public:
+  EyeCanvas(Adafruit_ST7735& screen, int16_t w, int16_t h) : GFXcanvas1(w, h), screen_(screen) {}
+  uint16_t fg = 0x07FF;  // couleur des yeux (cyan)
+  uint16_t bg = 0x0000;  // fond (noir)
 
-Face::Face() : tft_(TFT_CS, TFT_DC, TFT_RST), canvas_(W, H) {}
+  void clearDisplay() { fillScreen(0); }
 
-void Face::begin() {
-  tft_.initR(TFT_TAB);
-  tft_.setSPISpeed(TFT_SPI_HZ);
-  tft_.setRotation(TFT_ROTATION);
-  tft_.fillScreen(BG);
-  targetFor(mood_, tgt_);
-  cur_ = tgt_;
-  cur_.h = 2;  // eyes open at boot
-  nextBlink_ = millis() + 1500;
-}
-
-void Face::targetFor(const String& m, Params& p) {
-  p = Params{44, 50, 12, 0, 0, 0, 0, 0, 0, 0, 0, 220, 255};  // neutral, cyan
-  talking_ = false;
-  wander_ = true;
-  if (m == "happy") {
-    p.w = 46; p.h = 48; p.happy = 1;
-    p.cr = 255; p.cg = 210; p.cb = 0;
-  } else if (m == "angry") {
-    p.h = 44; p.angry = 1; p.lookY = 2;
-    p.cr = 255; p.cg = 40; p.cb = 30;
-    wander_ = false;
-  } else if (m == "sad") {
-    p.w = 42; p.h = 46; p.sad = 1; p.lookY = 10;
-    p.cr = 60; p.cg = 110; p.cb = 255;
-  } else if (m == "tired") {
-    p.tired = 1; p.lookY = 6;
-    p.cr = 0; p.cg = 120; p.cb = 150;
-  } else if (m == "listening") {
-    p.w = 50; p.h = 56; p.r = 14;
-    p.cr = 0; p.cg = 255; p.cb = 180;
-  } else if (m == "thinking") {
-    p.w = 42; p.h = 48; p.squint = 1; p.lookX = 16; p.lookY = -14;
-    p.cr = 180; p.cg = 120; p.cb = 255;
-    wander_ = false;
-  } else if (m == "talking") {
-    talking_ = true;
+  void display() {
+    const uint8_t* buf = getBuffer();
+    if (!buf) return;
+    const int16_t w = WIDTH, h = HEIGHT;
+    const int bytesPerRow = (w + 7) / 8;
+    static uint16_t line[SCREEN_W];
+    screen_.startWrite();
+    screen_.setAddrWindow(0, 0, w, h);
+    for (int16_t y = 0; y < h; y++) {
+      const uint8_t* row = buf + y * bytesPerRow;
+      for (int16_t x = 0; x < w; x++) line[x] = (row[x >> 3] & (0x80 >> (x & 7))) ? fg : bg;
+      screen_.writePixels(line, w);
+    }
+    screen_.endWrite();
   }
+
+ private:
+  Adafruit_ST7735& screen_;
+};
+
+static EyeCanvas canvas(tft, SCREEN_W, SCREEN_H);
+
+// À inclure en dernier : la bibliothèque définit des noms courts (N, S, E, W, ON, OFF, DEFAULT).
+#include <FluxGarage_RoboEyes.h>
+static RoboEyes<EyeCanvas> eyes(canvas);
+
+static uint8_t  rotation = TFT_ROTATION;
+static bool     paused = false;   // true pendant la mire
+static bool     wander = true;    // petits regards au hasard
+static uint32_t wanderEveryMs = 2000, nextWander = 0;
+static bool     talking = false;
+static uint32_t nextTalkBounce = 0;
+
+// Position x maximale de l'oeil gauche pour que l'oeil droit reste dans l'écran.
+static int maxEyeX() {
+  return SCREEN_W - eyes.eyeLwidthDefault - eyes.spaceBetweenDefault - eyes.eyeRwidthDefault;
+}
+static int maxEyeY() { return SCREEN_H - eyes.eyeLheightDefault; }
+
+static void keepEyesOnScreen() {
+  eyes.eyeLxNext = constrain(eyes.eyeLxNext, 0, maxEyeX());
+  eyes.eyeLyNext = constrain(eyes.eyeLyNext, 0, maxEyeY());
+  eyes.eyeLx = constrain(eyes.eyeLx, 0, maxEyeX());
 }
 
-bool Face::setMood(const String& mood) {
-  static const char* const KNOWN[] = {"neutral", "happy", "angry", "sad",
-                                      "tired", "listening", "thinking", "talking"};
-  for (const char* k : KNOWN) {
-    if (mood == k) {
-      mood_ = mood;
-      targetFor(mood_, tgt_);
-      lookUntil_ = 0;
-      wanderX_ = wanderY_ = 0;
+// Centre vraiment les yeux (setPosition(DEFAULT) de la bibliothèque les décale à droite).
+static void centerEyes() {
+  eyes.eyeLxNext = (SCREEN_W - (2 * EYE_W + EYE_GAP)) / 2;
+  eyes.eyeLyNext = (SCREEN_H - eyes.eyeLheightDefault) / 2;
+}
+
+// Remet les yeux dans leur état de base avant d'appliquer une humeur.
+static void resetEyes() {
+  eyes.setWidth(EYE_W, EYE_W);
+  eyes.setHeight(EYE_H, EYE_H);
+  eyes.setBorderradius(EYE_R, EYE_R);
+  eyes.setSpacebetween(EYE_GAP);
+  eyes.setMood(DEFAULT);
+  eyes.setCuriosity(OFF);
+  eyes.setSweat(OFF);
+  eyes.setHFlicker(OFF);
+  eyes.setVFlicker(OFF);
+  eyes.setIdleMode(OFF);  // regards au hasard : gérés par wander
+  wander = true;
+  wanderEveryMs = 2000;
+  centerEyes();
+  talking = false;
+  paused = false;
+}
+
+void faceBegin() {
+  tft.initR(TFT_TAB);
+  tft.setSPISpeed(TFT_SPI_HZ);
+  tft.setRotation(rotation);
+  tft.fillScreen(ST77XX_BLACK);
+
+  if (!canvas.getBuffer()) {
+    Serial.println(F("# ERREUR : pas assez de memoire pour l'image"));
+    return;
+  }
+  eyes.begin(SCREEN_W, SCREEN_H, FPS);
+  eyes.setAutoblinker(ON, 3, 2);  // cligne toutes les 3 à 5 s
+  faceSet("neutral");
+}
+
+bool faceSet(String mood) {
+  mood.toLowerCase();
+  if (mood == "neutral") {
+    resetEyes();
+    canvas.fg = tft.color565(0, 220, 255);    // cyan
+  } else if (mood == "happy") {
+    resetEyes();
+    eyes.setMood(HAPPY);
+    canvas.fg = tft.color565(255, 210, 0);    // jaune
+  } else if (mood == "angry") {
+    resetEyes();
+    eyes.setMood(ANGRY);
+    wander = false;
+    canvas.fg = tft.color565(255, 40, 30);    // rouge
+  } else if (mood == "sad") {
+    resetEyes();
+    eyes.setMood(TIRED);                      // paupières tombantes
+    wander = false;
+    eyes.setPosition(S);                      // regard vers le bas
+    canvas.fg = tft.color565(60, 110, 255);   // bleu
+  } else if (mood == "tired") {
+    resetEyes();
+    eyes.setMood(TIRED);
+    eyes.setHeight(EYE_H - 16, EYE_H - 16);
+    wanderEveryMs = 4000;
+    canvas.fg = tft.color565(0, 120, 150);    // bleu-vert sombre
+  } else if (mood == "listening") {
+    resetEyes();
+    eyes.setHeight(EYE_H + 10, EYE_H + 10);   // grands yeux attentifs
+    eyes.setCuriosity(ON);
+    canvas.fg = tft.color565(0, 255, 180);    // vert d'eau
+  } else if (mood == "thinking") {
+    resetEyes();
+    wander = false;
+    eyes.setPosition(NE);                     // regarde en haut à droite
+    canvas.fg = tft.color565(180, 120, 255);  // violet
+  } else if (mood == "talking") {
+    resetEyes();
+    talking = true;                           // petits sautillements, voir faceUpdate()
+    canvas.fg = tft.color565(0, 220, 255);
+  } else {
+    return false;
+  }
+  return true;
+}
+
+bool faceLook(String dir) {
+  dir.toUpperCase();
+  static const char* const NAMES[] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW", "C"};
+  static const unsigned char CODES[] = {N, NE, E, SE, S, SW, W, NW, DEFAULT};
+  for (int i = 0; i < 9; i++) {
+    if (dir == NAMES[i]) {
+      wander = false;
+      if (CODES[i] == DEFAULT) centerEyes();
+      else eyes.setPosition(CODES[i]);
       return true;
     }
   }
   return false;
 }
 
-void Face::look(int x, int y) {
-  tgt_.lookX = constrain(x, -100, 100) * 0.22f;  // up to ~22 px sideways
-  tgt_.lookY = constrain(y, -100, 100) * 0.16f;  // up to ~16 px up/down
-  wanderX_ = wanderY_ = 0;
-  lookUntil_ = millis() + 5000;
+void faceLaugh() { eyes.anim_laugh(); }
+void faceConfused() { eyes.anim_confused(); }
+void faceBlink() { eyes.blink(); }
+
+void faceRotate() {
+  rotation = rotation == 0 ? 2 : 0;
+  tft.setRotation(rotation);
+  Serial.printf("# rotation %d (mets TFT_ROTATION = %d dans config.h pour la garder)\n", rotation, rotation);
+  if (paused) faceTestPattern();
 }
 
-void Face::drawEye(int side, float blink, float talk) {
-  const Params& p = cur_;
-  const float cx = W / 2 + (side == 0 ? -EYE_GAP / 2 : EYE_GAP / 2);
-  float ew = p.w;
-  float eh = p.h * blink * talk * (side == 1 ? 1.0f - 0.35f * p.squint : 1.0f);
-  if (eh < 2) eh = 2;
-  const float x = cx - ew / 2 + p.lookX + wanderX_;
-  const float y = H / 2 - eh / 2 + p.lookY + wanderY_;
-  const int r = (int)min(p.r, min(ew, eh) / 2);
-  const uint16_t col = tft_.color565((uint8_t)p.cr, (uint8_t)p.cg, (uint8_t)p.cb);
-
-  canvas_.fillRoundRect(x, y, ew, eh, r, col);
-
-  // Highlight dot, only when the eye is open enough.
-  if (eh > 24 && p.happy < 0.5f) canvas_.fillCircle(x + ew * 0.28f, y + eh * 0.25f, 4, ST77XX_WHITE);
-
-  // Inner side of each eye faces the middle of the screen.
-  const float innerX = side == 0 ? x + ew + 1 : x - 1;
-  const float outerX = side == 0 ? x - 1 : x + ew + 1;
-  const float top = y - 1;
-
-  if (p.tired > 0.01f) canvas_.fillRect(x - 1, top, ew + 2, eh * 0.45f * p.tired + 1, BG);
-  if (p.angry > 0.01f)
-    canvas_.fillTriangle(outerX, top, innerX, top, innerX, top + eh * 0.6f * p.angry, BG);
-  if (p.sad > 0.01f)
-    canvas_.fillTriangle(innerX, top, outerX, top, outerX, top + eh * 0.55f * p.sad, BG);
-  if (p.happy > 0.01f) {
-    // A black pill rising from below turns the eye into a smiling arc.
-    const float cutTop = y + eh * (1.0f - 0.6f * p.happy);
-    canvas_.fillRoundRect(x - 6, cutTop, ew + 12, eh, (int)(eh / 2), BG);
-  }
+void faceTestPattern() {
+  paused = true;
+  tft.fillScreen(ST77XX_BLACK);
+  tft.drawRect(0, 0, tft.width(), tft.height(), ST77XX_WHITE);  // cadre blanc = bords de l'image
+  tft.fillRect(0, 0, 24, 24, ST77XX_RED);                       // rouge = en haut à gauche
+  tft.fillRect(tft.width() - 24, 0, 24, 24, ST77XX_GREEN);      // vert  = en haut à droite
+  tft.fillRect(0, tft.height() - 24, 24, 24, ST77XX_BLUE);      // bleu  = en bas à gauche
+  tft.setTextColor(ST77XX_WHITE);
+  tft.setTextSize(2);
+  tft.setCursor(tft.width() / 2 - 22, 40);
+  tft.print("HAUT");
+  tft.setTextSize(1);
+  tft.setCursor(30, 80);
+  tft.printf("%d x %d", tft.width(), tft.height());
+  tft.setCursor(30, 95);
+  tft.printf("rotation %d", rotation);
 }
 
-void Face::render(uint32_t now) {
-  // Blink: close then open over BLINK_MS.
-  float blink = 1.0f;
-  if (blinking_) {
-    float t = (now - blinkStart_) / (float)BLINK_MS;
-    if (t >= 1.0f) {
-      blinking_ = false;
-      uint32_t base = mood_ == "tired" ? 1800 : 2500;
-      nextBlink_ = now + base + random(0, 3500);
-    } else {
-      blink = t < 0.5f ? 1.0f - t * 1.9f : (t - 0.5f) * 1.9f + 0.05f;
-    }
-  } else if ((int32_t)(now - nextBlink_) >= 0) {
-    blinking_ = true;
-    blinkStart_ = now;
-  }
-
-  // Talking: eyes bounce a little.
-  float talk = talking_ ? 0.9f + 0.14f * fabsf(sinf(now * 0.012f)) : 1.0f;
-
-  canvas_.fillScreen(BG);
-  drawEye(0, blink, talk);
-  drawEye(1, blink, talk);
-  tft_.drawRGBBitmap(0, 0, canvas_.getBuffer(), W, H);
+void facePrintPos() {
+  Serial.printf("# oeil gauche x=%d (vise %d), y=%d | largeurs %d/%d, ecart %d | x max %d\n",
+                eyes.eyeLx, eyes.eyeLxNext, eyes.eyeLy, eyes.eyeLwidthCurrent,
+                eyes.eyeRwidthCurrent, eyes.spaceBetweenCurrent, maxEyeX());
 }
 
-void Face::update(uint32_t now) {
-  if (now - lastFrame_ < FRAME_MS) return;
-  lastFrame_ = now;
+void faceUpdate() {
+  if (paused || !canvas.getBuffer()) return;
 
-  // An explicit LOOK expires after a few seconds.
-  if (lookUntil_ && (int32_t)(now - lookUntil_) >= 0) {
-    lookUntil_ = 0;
-    Params fresh;
-    bool wasTalking = talking_;
-    targetFor(mood_, fresh);
-    talking_ = wasTalking;
-    tgt_.lookX = fresh.lookX;
-    tgt_.lookY = fresh.lookY;
+  // "talking" : les yeux sautillent un peu, comme quand on parle.
+  if (talking && (int32_t)(millis() - nextTalkBounce) >= 0) {
+    eyes.anim_laugh();
+    nextTalkBounce = millis() + 700;
   }
 
-  // Idle glances.
-  if (wander_ && !lookUntil_ && (int32_t)(now - nextWander_) >= 0) {
-    wanderX_ = random(-12, 13);
-    wanderY_ = random(-7, 8);
-    if (random(0, 3) == 0) wanderX_ = wanderY_ = 0;
-    nextWander_ = now + 1500 + random(0, 2500);
+  // Regards au hasard, calculés avec la vraie taille des yeux.
+  if (wander && (int32_t)(millis() - nextWander) >= 0) {
+    eyes.eyeLxNext = random(0, maxEyeX() + 1);
+    eyes.eyeLyNext = random(0, maxEyeY() + 1);
+    nextWander = millis() + wanderEveryMs + random(0, 3000);
   }
 
-  const float k = 0.28f;
-  cur_.w = approach(cur_.w, tgt_.w, k);
-  cur_.h = approach(cur_.h, tgt_.h, k);
-  cur_.r = approach(cur_.r, tgt_.r, k);
-  cur_.lookX = approach(cur_.lookX, tgt_.lookX, k);
-  cur_.lookY = approach(cur_.lookY, tgt_.lookY, k);
-  cur_.angry = approach(cur_.angry, tgt_.angry, k);
-  cur_.sad = approach(cur_.sad, tgt_.sad, k);
-  cur_.tired = approach(cur_.tired, tgt_.tired, k);
-  cur_.happy = approach(cur_.happy, tgt_.happy, k);
-  cur_.squint = approach(cur_.squint, tgt_.squint, k);
-  cur_.cr = approach(cur_.cr, tgt_.cr, k);
-  cur_.cg = approach(cur_.cg, tgt_.cg, k);
-  cur_.cb = approach(cur_.cb, tgt_.cb, k);
-
-  render(now);
+  keepEyesOnScreen();
+  eyes.update();
 }

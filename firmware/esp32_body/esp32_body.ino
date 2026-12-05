@@ -1,172 +1,128 @@
-// EMC Desk Companion: ESP32 body firmware (Arduino Nano ESP32).
+// EMC Desk Companion : le corps du robot (Arduino Nano ESP32).
 //
-// The laptop sends newline-terminated commands over USB serial (115200):
+// Le PC (le brain) envoie une commande par ligne sur l'USB (115200) :
 //   FACE <neutral|happy|angry|sad|tired|listening|thinking|talking>
 //   MOVE <wave|nod|shake|flex|rest>
-// The board sends: READY on boot, BTN when the button is pressed.
-// Lines starting with "#" are human-readable info; the brain ignores them.
+// L'ESP32 répond : READY au démarrage, BTN quand on appuie sur le bouton.
+// Les lignes qui commencent par "#" sont des infos pour les humains ; le brain les ignore.
 //
-// Extra commands (testing / calibration, not used by the brain):
-//   PING                      -> READY
-//   LOOK <x> <y>              eyes look somewhere, -100..100, for 5 s
-//   EAR <id> <0-1023>         raw position for one servo
-//   SERVO SCAN                look for servos 1 and 2 (also tries swapped TX/RX)
-//   SERVO READ <id>           print the current raw position
-//   SERVO TORQUE <id|ALL> <ON|OFF>
-//   SERVO SETID <old> <new>   change a servo id (only that servo plugged in!)
+// Commandes en plus (tests, le brain ne les utilise pas) :
+//   LOOK <N|NE|E|SE|S|SW|W|NW|C>   regarder dans une direction (C = centre)
+//   LAUGH | CONFUSED | BLINK        petites animations
+//   ROT                             retourne l'image de 180°
+//   MIRE                            image de test (FACE ... pour revenir aux yeux)
+//   POS                             position des yeux (diagnostic)
+//   PING                            répond READY
 //   HELP
+// Avec MODE_TEST (config.h) :
+//   <id> <position>                 ex : "1 512" -> servo 1 à 512 (0..1023, sans les limites)
 //
-// Arduino IDE: board "Arduino Nano ESP32", Tools > Pin Numbering > "By GPIO number (legacy)".
-// Libraries: "Adafruit ST7735 and ST7789 Library" + "Adafruit GFX Library".
+// Arduino IDE : carte "Arduino Nano ESP32", Outils > Pin Numbering > "By GPIO number (legacy)".
+// Bibliothèques : "FluxGarage RoboEyes", "Adafruit ST7735 and ST7789 Library", "Adafruit GFX Library".
 
 #include "config.h"
-#include "scs_bus.h"
-#include "ears.h"
 #include "face.h"
+#include "ears.h"
 
-ScsBus bus(Serial0);  // Serial0 = hardware UART, pins set in config.h
-Ears ears(bus);
-Face face;
-
-String line;
-bool btnLast = HIGH;
-bool btnStable = HIGH;
-uint32_t btnChangedAt = 0;
-
-void scanServos() {
-  const uint8_t ids[2] = {EAR_LEFT_ID, EAR_RIGHT_ID};
-  bool found[2];
-  int n = bus.detect(ids, 2, found);
-  Serial.printf("# servos: id%d %s, id%d %s, wiring %s\n",
-                ids[0], found[0] ? "ok" : "missing",
-                ids[1], found[1] ? "ok" : "missing",
-                n == 0 ? "? (batteries on?)" : (bus.swapped() ? "TX/RX swapped" : "normal"));
-}
+String ligne;
+bool btnDernier = HIGH, btnStable = HIGH;
+uint32_t btnChangement = 0;
 
 void printHelp() {
   Serial.println(F("# FACE <neutral|happy|angry|sad|tired|listening|thinking|talking>"));
   Serial.println(F("# MOVE <wave|nod|shake|flex|rest>"));
-  Serial.println(F("# PING | LOOK <x> <y> | EAR <id> <0-1023>"));
-  Serial.println(F("# SERVO SCAN | SERVO READ <id> | SERVO TORQUE <id|ALL> <ON|OFF> | SERVO SETID <old> <new>"));
+  Serial.println(F("# LOOK <N|NE|E|SE|S|SW|W|NW|C> | LAUGH | CONFUSED | BLINK | ROT | MIRE | POS | PING"));
+#ifdef MODE_TEST
+  Serial.println(F("# MODE_TEST : <id> <position>   ex : 1 512"));
+#endif
 }
 
-// Splits "A B C" into words; returns the count.
-int split(const String& s, String* out, int max) {
-  int n = 0, i = 0;
-  while (i < (int)s.length() && n < max) {
-    while (i < (int)s.length() && s[i] == ' ') i++;
-    int j = i;
-    while (j < (int)s.length() && s[j] != ' ') j++;
-    if (j > i) out[n++] = s.substring(i, j);
-    i = j;
-  }
-  return n;
-}
-
-void handleServo(String* w, int n) {
-  String sub = n > 1 ? w[1] : "";
-  sub.toUpperCase();
-  if (sub == "SCAN") {
-    scanServos();
-  } else if (sub == "READ" && n >= 3) {
-    int id = w[2].toInt();
-    int pos = bus.readPos(id);
-    if (pos < 0) Serial.printf("# servo %d: no answer\n", id);
-    else Serial.printf("# servo %d: position %d\n", id, pos);
-  } else if (sub == "TORQUE" && n >= 4) {
-    String who = w[2], onoff = w[3];
-    who.toUpperCase();
-    onoff.toUpperCase();
-    bool on = onoff == "ON";
-    uint8_t id = who == "ALL" ? 0xFE : (uint8_t)who.toInt();
-    bool ok = bus.torque(id, on);
-    Serial.printf("# torque %s %s%s\n", who.c_str(), on ? "on" : "off", ok ? "" : " (no answer)");
-  } else if (sub == "SETID" && n >= 4) {
-    int oldId = w[2].toInt(), newId = w[3].toInt();
-    if (oldId < 0 || oldId > 253 || newId < 0 || newId > 253) {
-      Serial.println(F("# ids must be 0..253"));
-      return;
-    }
-    bool ok = bus.setId(oldId, newId);
-    Serial.printf("# setid %d -> %d: %s\n", oldId, newId, ok ? "ok" : "FAILED (servo plugged in? batteries on?)");
-  } else {
-    printHelp();
-  }
-}
-
-void handleLine(String s) {
+void traiterLigne(String s) {
   s.trim();
   if (s.length() == 0) return;
-  String w[4];
-  int n = split(s, w, 4);
-  String cmd = w[0];
+  int sp = s.indexOf(' ');
+  String cmd = sp < 0 ? s : s.substring(0, sp);
+  String arg = sp < 0 ? "" : s.substring(sp + 1);
+  arg.trim();
   cmd.toUpperCase();
-  String arg = n > 1 ? w[1] : "";
-  arg.toLowerCase();
 
   if (cmd == "FACE") {
-    face.setMood(arg) || face.setMood("neutral");  // unknown mood -> neutral
+    if (!faceSet(arg)) faceSet("neutral");  // humeur inconnue -> neutral
   } else if (cmd == "MOVE") {
-    ears.play(arg);  // unknown gesture -> ignored
+    earsPlay(arg);                          // geste inconnu -> ignoré
+  } else if (cmd == "LOOK") {
+    if (!faceLook(arg)) Serial.println(F("# direction : N NE E SE S SW W NW ou C"));
+  } else if (cmd == "LAUGH") {
+    faceLaugh();
+  } else if (cmd == "CONFUSED") {
+    faceConfused();
+  } else if (cmd == "BLINK") {
+    faceBlink();
+  } else if (cmd == "ROT") {
+    faceRotate();
+  } else if (cmd == "MIRE") {
+    faceTestPattern();
+    Serial.println(F("# mire affichee. Tape FACE neutral pour revenir aux yeux."));
+  } else if (cmd == "POS") {
+    facePrintPos();
   } else if (cmd == "PING") {
     Serial.println("READY");
-  } else if (cmd == "LOOK" && n >= 3) {
-    face.look(w[1].toInt(), w[2].toInt());
-  } else if (cmd == "EAR" && n >= 3) {
-    ears.raw(w[1].toInt(), w[2].toInt());
-  } else if (cmd == "SERVO") {
-    handleServo(w, n);
   } else if (cmd == "HELP") {
     printHelp();
   }
-  // Anything else is ignored, as the protocol requires.
+#ifdef MODE_TEST
+  else if (isDigit(cmd[0]) && arg.length() > 0) {  // "1 512"
+    int id = cmd.toInt(), position = arg.toInt();
+    earsRaw(id, position);
+    Serial.printf("# servo %d -> %d\n", id, constrain(position, 0, 1023));
+  }
+#endif
+  // Toute autre ligne est ignorée (c'est ce que le protocole demande).
 }
 
-void readSerial() {
+void lireSerie() {
   while (Serial.available()) {
     char c = Serial.read();
     if (c == '\n' || c == '\r') {
-      if (line.length()) handleLine(line);
-      line = "";
-    } else if (line.length() < 64) {
-      line += c;
+      if (ligne.length()) traiterLigne(ligne);
+      ligne = "";
+    } else if (ligne.length() < 64) {
+      ligne += c;
     }
   }
 }
 
-void readButton(uint32_t now) {
+void lireBouton() {
   bool v = digitalRead(BTN_PIN);
-  if (v != btnLast) {
-    btnLast = v;
-    btnChangedAt = now;
+  if (v != btnDernier) {
+    btnDernier = v;
+    btnChangement = millis();
   }
-  if (now - btnChangedAt >= DEBOUNCE_MS && v != btnStable) {
+  if (millis() - btnChangement >= DEBOUNCE_MS && v != btnStable) {
     btnStable = v;
-    if (btnStable == LOW) Serial.println("BTN");  // pressed (pull-up -> LOW)
+    if (btnStable == LOW) Serial.println("BTN");  // appuyé (pull-up -> LOW)
   }
 }
 
 void setup() {
-  Serial.begin(USB_BAUD);
+  Serial.begin(115200);
 
   pinMode(BTN_GND, OUTPUT);
   digitalWrite(BTN_GND, LOW);
   pinMode(BTN_PIN, INPUT_PULLUP);
 
-  face.begin();
-
-  bus.begin(BUS_BAUD, BUS_RX, BUS_TX);
-  delay(50);
-  scanServos();
-  ears.begin();
+  faceBegin();
+  earsBegin();
 
   Serial.println("READY");
+#ifdef MODE_TEST
+  Serial.println(F("# MODE_TEST actif. Tape HELP."));
+#endif
 }
 
 void loop() {
-  uint32_t now = millis();
-  readSerial();
-  readButton(now);
-  ears.update(now);
-  face.update(now);
+  lireSerie();
+  lireBouton();
+  earsUpdate();
+  faceUpdate();
 }
