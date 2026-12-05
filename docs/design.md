@@ -140,8 +140,10 @@ Registered as ElevenLabs **client tools** (they run in our Python process). Each
 | Tool | Params | Does | Wait for response |
 |---|---|---|---|
 | `log_to_daily` | `text` | Append `- HH:MM text` under `## Log` of today. Small things, saved without asking. | yes |
+| `log_briefing` | `text` | Append `- HH:MM text` under `## Briefings` of today: one line per morning/evening briefing. | yes |
 | `add_commitment` | `text`, `due` (YYYY-MM-DD) | Append to `Commitments.md`, returns id. Ask first. | yes |
 | `complete_commitment` | `id` | Tick `- [ ]` → `- [x]`. | yes |
+| `reschedule_commitment` | `id`, `due` (YYYY-MM-DD) | Move an open commitment to a new due date instead of adding a copy. | yes |
 | `search_notes` | `query` | Keyword search, top 5 files with a snippet. | yes |
 | `read_note` | `path` | Return the note (truncated ~4000 chars). | yes |
 | `update_profile` | `text` | Append to `Me.md`. Ask first. | yes |
