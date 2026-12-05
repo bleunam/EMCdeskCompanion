@@ -56,7 +56,7 @@ Les gestes sont écrits en % dans `ears.cpp` : 100 = HAUT, 0 = CENTRE, -100 = BA
 | `shake` | les oreilles alternent | `angry` |
 | `wave` | l'oreille gauche s'agite seule | — |
 | `flex` | dressées 1,5 s puis retour | — |
-| `rest` | baissées, restent en bas | `sad` |
+| `rest` | baissées, restent en bas jusqu'au prochain `FACE` autre que `sad` | `sad` |
 
 **Pas d'envoi** : toutes les `PAS_MS` (20 ms), une oreille avance d'au plus `PAS` (10) unités vers sa cible. Aucun grand saut n'est envoyé d'un coup : vitesse max d'environ 500 unités/s, soit environ 150°/s. Plus lent : baisser `PAS`.
 

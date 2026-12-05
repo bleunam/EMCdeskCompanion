@@ -91,6 +91,13 @@ bool earsPlay(String gesture) {
   return false;
 }
 
+// Après REST les oreilles restent en bas : le prochain FACE (sauf sad) les remonte.
+// Un geste en cours n'est pas coupé (il finit déjà au centre, sauf REST).
+void earsCenter() {
+  if (etapes) return;
+  for (int c = 0; c < 2; c++) cible[c] = CENTRE[c];
+}
+
 void earsRaw(uint8_t id, int position) {
   etapes = nullptr;  // arrête le geste en cours
   for (int c = 0; c < 2; c++) {
