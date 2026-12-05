@@ -1,0 +1,53 @@
+// RÉGLAGES du corps du robot (Arduino Nano ESP32). C'est le seul fichier à modifier pour régler.
+// Câblage : firmware/README.md
+#pragma once
+#include <Arduino.h>
+
+// Arduino IDE : Outils > Pin Numbering > "By GPIO number (legacy)".
+#if defined(BOARD_HAS_PIN_REMAP) && !defined(BOARD_USES_HW_GPIO_NUMBERS)
+#error "Arduino IDE : Outils > Pin Numbering > choisis 'By GPIO number (legacy)', puis recompile."
+#endif
+
+// ---------- Mode test ----------
+// Enlève les // pour activer les commandes de réglage ("1 512" = servo 1 à la position 512).
+// #define MODE_TEST
+
+// ---------- Écran TFT 1.8" ST7735, vertical 128 x 160 ----------
+constexpr int8_t   TFT_CS  = D10;
+constexpr int8_t   TFT_DC  = D9;
+constexpr int8_t   TFT_RST = D8;
+#define TFT_TAB INITR_BLACKTAB          // couleurs fausses ou bande parasite ? INITR_GREENTAB ou INITR_REDTAB
+constexpr uint8_t  TFT_ROTATION = 0;    // 0 = vertical, 2 = vertical retourné (la commande ROT bascule)
+constexpr uint32_t TFT_SPI_HZ   = 27000000;  // image qui grésille ? baisse à 16000000
+constexpr int      SCREEN_W = 128, SCREEN_H = 160;
+constexpr uint8_t  FPS = 30;
+
+// Taille des yeux (pixels)
+constexpr uint8_t EYE_W = 46, EYE_H = 56, EYE_R = 12;
+constexpr int     EYE_GAP = 14;
+
+// ---------- Bouton (pattes 1 et 4, en diagonale) ----------
+constexpr int8_t   BTN_PIN     = D2;  // entrée avec pull-up
+constexpr int8_t   BTN_GND     = D3;  // sortie LOW = masse du bouton
+constexpr uint16_t DEBOUNCE_MS = 50;
+
+// ---------- Servos SCS0009 via la carte Waveshare (UART D0/D1) ----------
+constexpr int8_t   BUS_RX   = D0;
+constexpr int8_t   BUS_TX   = D1;
+constexpr uint32_t BUS_BAUD = 1000000;
+
+// ---------- Oreilles ----------
+// Pour chaque oreille, 3 positions brutes (0..1023, 512 = milieu du servo) :
+//   CENTRE = oreille droite (repos), HAUT = oreille levée au max, BAS = oreille baissée au max.
+// HAUT peut être plus petit ou plus grand que BAS : ça dépend du sens de montage.
+// Le code ne dépasse JAMAIS HAUT ni BAS. Les gestes sont en % (100 % = HAUT, -100 % = BAS).
+// Trouver les valeurs : activer MODE_TEST, taper "1 450", "1 480"... jusqu'à la limite du boîtier.
+constexpr uint8_t ID_GAUCHE = 1;
+constexpr uint8_t ID_DROITE = 2;
+constexpr int16_t GAUCHE_CENTRE = 512, GAUCHE_HAUT = 400, GAUCHE_BAS = 620;
+constexpr int16_t DROITE_CENTRE = 512, DROITE_HAUT = 620, DROITE_BAS = 400;  // montée en miroir
+
+// Pas d'envoi : à chaque envoi, une oreille avance d'au plus PAS unités.
+// Vitesse max = PAS / PAS_MS unités par ms (10 / 20 ms = 500 unités/s, environ 150°/s).
+constexpr int16_t  PAS    = 10;
+constexpr uint16_t PAS_MS = 20;
