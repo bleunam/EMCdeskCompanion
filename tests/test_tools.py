@@ -3,29 +3,11 @@ from datetime import date, datetime
 import pytest
 from elevenlabs.conversational_ai.conversation import ClientTools
 
+from brain.body import FakeBody
 from brain.tools import MOOD_GESTURE, TOOL_NAMES, build_client_tools, make_handlers
 from brain.vault import Vault
 
 NOW = datetime(2026, 12, 5, 9, 12)
-
-
-class FakeBody:
-    """Local stand-in for brain.body.FakeBody (Task B1): same methods, same log format."""
-
-    def __init__(self):
-        self.log: list[str] = []
-
-    def face(self, mood):
-        self.log.append(f"FACE {mood}")
-
-    def move(self, gesture):
-        self.log.append(f"MOVE {gesture}")
-
-    def on_button(self, cb):
-        pass
-
-    def close(self):
-        pass
 
 
 @pytest.fixture
