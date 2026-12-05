@@ -1,0 +1,152 @@
+"""run_conversation with a fake SDK Conversation: no network, no audio, no minutes spent."""
+import io
+import threading
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+
+import brain.voice as voice
+from brain.body import FakeBody
+from brain.config import Config
+from brain.triggers import Trigger
+from brain.vault import Vault
+
+
+class FakeConversation:
+    instances: list["FakeConversation"] = []
+    fail_on_start = False
+    end_by_agent_after_s: float | None = None
+
+    def __init__(self, client, agent_id, user_id=None, *, requires_auth, audio_interface=None,
+                 config=None, client_tools=None, callback_agent_response=None,
+                 callback_user_transcript=None, callback_disconnect=None, **kw):
+        self.agent_id = agent_id
+        self.requires_auth = requires_auth
+        self.audio_interface = audio_interface
+        self.config = config
+        self.client_tools = client_tools
+        self.callback_disconnect = callback_disconnect
+        self.sent: list[str] = []
+        self.calls: list[str] = []
+        FakeConversation.instances.append(self)
+
+    def start_session(self):
+        self.calls.append("start")
+        if self.fail_on_start:
+            raise RuntimeError("no network")
+        if isinstance(self.audio_interface, tuple):  # robot speaks one sentence
+            _, on_speaking_change = self.audio_interface
+            on_speaking_change(True)
+            on_speaking_change(False)
+        if self.end_by_agent_after_s is not None:
+            threading.Timer(self.end_by_agent_after_s, self._agent_hangs_up).start()
+
+    def _agent_hangs_up(self):
+        self.callback_disconnect(object())
+
+    def send_user_message(self, text):
+        self.sent.append(text)
+
+    def end_session(self):
+        self.calls.append("end")
+
+    def wait_for_session_end(self):
+        self.calls.append("wait")
+        return "conv_123"
+
+
+@pytest.fixture(autouse=True)
+def fake_sdk(monkeypatch):
+    FakeConversation.instances = []
+    FakeConversation.fail_on_start = False
+    FakeConversation.end_by_agent_after_s = None
+    monkeypatch.setattr(voice, "Conversation", FakeConversation)
+    monkeypatch.setattr(voice, "ElevenLabs", lambda api_key: object())
+    monkeypatch.setattr(voice, "HalfDuplexAudio", lambda on_speaking_change=None: ("audio", on_speaking_change))
+
+
+@pytest.fixture
+def cfg(tmp_path):
+    return Config("key", "agent_x", tmp_path, None)
+
+
+@pytest.fixture
+def vault(tmp_path):
+    return Vault(tmp_path)
+
+
+def test_text_mode_sends_lines_until_quit(cfg, vault, monkeypatch):
+    monkeypatch.setattr("sys.stdin", io.StringIO("hello\n\nI ordered the servo\n/quit\nnever sent\n"))
+    body = FakeBody()
+    voice.run_conversation(cfg, vault, body, Trigger("talk"), text_mode=True)
+    conv = FakeConversation.instances[0]
+    assert conv.audio_interface is None
+    assert conv.agent_id == "agent_x" and conv.requires_auth is True
+    assert conv.sent == ["hello", "I ordered the servo"]
+    assert conv.calls == ["start", "end", "wait"]
+    assert body.log == ["FACE listening", "FACE neutral"]
+
+
+def test_text_mode_stops_at_eof(cfg, vault, monkeypatch):
+    monkeypatch.setattr("sys.stdin", io.StringIO("one line\n"))
+    voice.run_conversation(cfg, vault, FakeBody(), Trigger("talk"), text_mode=True)
+    assert FakeConversation.instances[0].sent == ["one line"]
+
+
+def test_talk_has_no_first_message_override(cfg, vault, monkeypatch):
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    voice.run_conversation(cfg, vault, FakeBody(), Trigger("talk"), text_mode=True)
+    config = FakeConversation.instances[0].config
+    assert config.conversation_config_override == {"conversation": {"text_only": True}}
+    assert set(config.dynamic_variables) == {"now", "trigger", "profile", "open_commitments", "today", "yesterday"}
+
+
+def test_app_open_overrides_first_message(cfg, vault, monkeypatch):
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    now = datetime.now()
+    vault.log_phone("TikTok", now)
+    vault.log_phone("TikTok", now)
+    voice.run_conversation(cfg, vault, FakeBody(), Trigger("app_open", "TikTok"), text_mode=True)
+    override = FakeConversation.instances[0].config.conversation_config_override
+    assert override == {"agent": {"first_message": "TikTok again? That's 2 times today. What are you supposed to be doing?"},
+                        "conversation": {"text_only": True}}
+
+
+def test_voice_mode_is_not_text_only(cfg, vault):
+    voice.run_conversation(cfg, vault, FakeBody(), Trigger("talk"), max_seconds=0.01)
+    assert FakeConversation.instances[0].config.conversation_config_override == {}
+
+
+def test_client_tools_are_registered(cfg, vault, monkeypatch):
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    voice.run_conversation(cfg, vault, FakeBody(), Trigger("talk"), text_mode=True)
+    tools = FakeConversation.instances[0].client_tools
+    assert tools.is_registered("log_to_daily") and tools.is_registered("set_mood")
+
+
+def test_voice_mode_waits_for_agent_hangup(cfg, vault):
+    FakeConversation.end_by_agent_after_s = 0.05
+    body = FakeBody()
+    voice.run_conversation(cfg, vault, body, Trigger("talk"), max_seconds=5)
+    conv = FakeConversation.instances[0]
+    audio, on_speaking_change = conv.audio_interface
+    assert audio == "audio"
+    assert conv.calls == ["start", "end", "wait"]
+    assert body.log == ["FACE listening", "FACE talking", "FACE listening", "FACE neutral"]
+    on_speaking_change(True)  # late callback after the end: face stays neutral
+    assert body.log[-1] == "FACE neutral"
+
+
+def test_voice_mode_hard_cap(cfg, vault):
+    voice.run_conversation(cfg, vault, FakeBody(), Trigger("talk"), max_seconds=0.05)
+    assert FakeConversation.instances[0].calls == ["start", "end", "wait"]
+
+
+def test_start_failure_still_resets_face(cfg, vault):
+    FakeConversation.fail_on_start = True
+    body = FakeBody()
+    with pytest.raises(RuntimeError, match="no network"):
+        voice.run_conversation(cfg, vault, body, Trigger("talk"), max_seconds=1)
+    assert body.log[-1] == "FACE neutral"
+    assert FakeConversation.instances[0].calls == ["start", "end"]  # tools thread stopped, no wait
