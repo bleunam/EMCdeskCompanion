@@ -18,6 +18,38 @@ from brain.vault import Vault
 
 QUIT = "/quit"
 CONNECT_TIMEOUT_S = 10.0
+IDLE_S = 20.0  # silence fallback when the agent doesn't call end_call
+POLL_S = 0.25
+
+
+class IdleTimer:
+    """How long the user has been quiet, counted from the end of the robot's reply to them.
+
+    The robot's own re-prompts ("You there?") don't restart the count; only the user speaking does.
+    """
+
+    def __init__(self, idle_s: float = IDLE_S) -> None:
+        self.idle_s = idle_s
+        self._lock = threading.Lock()
+        self._speaking = False
+        self._since: float | None = None  # None until the robot finished its first turn
+        self._waiting_for_reply = True
+
+    def speaking_changed(self, speaking: bool, now: float) -> None:
+        with self._lock:
+            self._speaking = speaking
+            if not speaking and self._waiting_for_reply:
+                self._since = now
+                self._waiting_for_reply = False
+
+    def user_spoke(self, now: float) -> None:
+        with self._lock:
+            self._since = now
+            self._waiting_for_reply = True
+
+    def expired(self, now: float) -> bool:
+        with self._lock:
+            return not self._speaking and self._since is not None and now - self._since > self.idle_s
 
 
 def _print_agent(text: str) -> None:
@@ -79,6 +111,19 @@ def _text_loop(conv: Conversation, done: threading.Event) -> None:
             _send_when_connected(conv, line.strip(), done)
 
 
+def _wait_voice(done: threading.Event, idle: IdleTimer, max_seconds: float) -> None:
+    """Until the agent hangs up, the user stays quiet for IDLE_S, or the hard cap is reached."""
+    deadline = time.monotonic() + max_seconds
+    while not done.wait(min(POLL_S, max_seconds)):
+        now = time.monotonic()
+        if idle.expired(now):
+            print(f"[voice] no answer for {idle.idle_s:.0f} s, ending the conversation", flush=True)
+            return
+        if now >= deadline:
+            print(f"[voice] {max_seconds} s cap reached, ending the conversation", flush=True)
+            return
+
+
 def run_conversation(
     cfg: Config,
     vault: Vault,
@@ -91,10 +136,16 @@ def run_conversation(
     done = threading.Event()
     active = threading.Event()
     active.set()
+    idle = IdleTimer()
 
     def on_speaking_change(speaking: bool) -> None:
+        idle.speaking_changed(speaking, time.monotonic())
         if active.is_set():  # a late callback must not undo the idle face
             body.face("talking" if speaking else "listening")
+
+    def on_user_transcript(text: str) -> None:
+        idle.user_spoke(time.monotonic())
+        _print_user(text)
 
     body.face("listening")
     conv: Conversation | None = None
@@ -108,15 +159,15 @@ def run_conversation(
             config=_initiation_data(vault, trigger, datetime.now(), text_mode),
             client_tools=build_client_tools(make_handlers(vault, body)),
             callback_agent_response=_print_agent,
-            callback_user_transcript=None if text_mode else _print_user,
+            callback_user_transcript=None if text_mode else on_user_transcript,
             callback_disconnect=lambda details: done.set(),
         )
         conv.start_session()
         started = True
         if text_mode:
             _text_loop(conv, done)
-        elif not done.wait(max_seconds):
-            print(f"[voice] {max_seconds} s cap reached, ending the conversation", flush=True)
+        else:
+            _wait_voice(done, idle, max_seconds)
     finally:
         try:
             if conv is not None:

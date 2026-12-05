@@ -25,7 +25,7 @@ def seed():
 
 def test_seed_profile_has_goals(seed):
     profile = seed.read_profile().lower()
-    assert "robot" in profile and "gym" in profile and "tiktok" in profile
+    assert "robot" in profile and "gym" in profile and "instagram" in profile
 
 
 def test_seed_commitments_two_done_two_open_one_overdue(seed):
@@ -37,7 +37,7 @@ def test_seed_commitments_two_done_two_open_one_overdue(seed):
     assert sum(date.fromisoformat(c.due) < SEED_TODAY for c in open_) == 1
 
 
-def test_seed_has_three_days_before_demo_day_with_tiktok(seed):
+def test_seed_has_three_days_before_demo_day_with_instagram(seed):
     days = sorted(p.stem for p in (SEED / "Daily").glob("*.md"))
     assert len(days) == 3
     assert all(date.fromisoformat(d) < SEED_TODAY for d in days)
@@ -47,7 +47,7 @@ def test_seed_has_three_days_before_demo_day_with_tiktok(seed):
         assert text.startswith(f"# {day:%A} {day.isoformat()}\n")
         for section in ("## Log", "## Phone", "## Briefings"):
             assert section in text
-        assert seed.phone_opens(day, "TikTok") >= 1
+        assert seed.phone_opens(day, "Instagram") >= 1
     assert seed.read_daily(SEED_TODAY) is None  # demo day starts empty
 
 
@@ -66,7 +66,7 @@ def test_reset_shifts_dates_and_weekdays(tmp_path):
     yesterday = date.fromisoformat(days[-1])
     assert v.read_daily(yesterday).startswith(f"# {yesterday:%A} {yesterday.isoformat()}\n")
     assert sum(date.fromisoformat(c.due) < DEMO_DAY for c in v.open_commitments()) == 1
-    assert v.phone_opens(yesterday, "TikTok") >= 1
+    assert v.phone_opens(yesterday, "Instagram") >= 1
 
 
 def test_reset_keeps_obsidian_and_removes_old_notes(tmp_path):

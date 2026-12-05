@@ -1,18 +1,30 @@
-"""Morning/evening briefings: fire each once per day when its time has passed."""
+"""Morning/evening briefings: fire each once per day, only in the few minutes after its time.
+
+A briefing whose window was missed (robot started later) is skipped, not fired late. For the demo,
+trigger briefings by hand (keys `m` / `e`, or `POST /trigger/morning|evening`).
+"""
 import threading
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 
 from brain.config import Config
 from brain.controller import Controller
 from brain.triggers import Trigger
 
 CHECK_EVERY_S = 30
+WINDOW = timedelta(minutes=10)
 
 
-def due_briefings(now: datetime, times: dict[str, time], fired: dict[str, date]) -> list[str]:
-    """Kinds whose time has passed today and that haven't fired today."""
+def due_briefings(
+    now: datetime, times: dict[str, time], fired: dict[str, date], window: timedelta = WINDOW
+) -> list[str]:
+    """Kinds whose time was less than `window` ago today and that haven't fired today."""
     today = now.date()
-    return [kind for kind, at in times.items() if now.time() >= at and fired.get(kind) != today]
+    due = []
+    for kind, at in times.items():
+        scheduled = datetime.combine(today, at)
+        if scheduled <= now < scheduled + window and fired.get(kind) != today:
+            due.append(kind)
+    return due
 
 
 def _tick(controller: Controller, times: dict[str, time], fired: dict[str, date], now: datetime) -> None:

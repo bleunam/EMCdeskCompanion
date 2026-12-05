@@ -53,15 +53,29 @@ def test_tick_marks_fired_only_when_submit_accepted():
 def test_tick_submits_one_briefing_per_tick():
     fired = {}
     ctrl = FakeController([True])
-    _tick(ctrl, TIMES, fired, at(21, 0))  # both due (app started late)
+    close = {"morning": time(8, 30), "evening": time(8, 32)}
+    _tick(ctrl, close, fired, at(8, 33))  # both inside their window
     assert fired == {"morning": TODAY}
     assert ctrl.submitted == [Trigger("morning")]
 
 
+def test_missed_briefing_is_skipped_not_fired_late():
+    # Starting the robot at 11:00 must not open with the 08:30 morning briefing.
+    assert due_briefings(at(8, 40), TIMES, {}) == []
+    assert due_briefings(at(11, 0), TIMES, {}) == []
+    assert due_briefings(at(21, 0), TIMES, {}) == []
+
+
+def test_window_edge():
+    assert due_briefings(at(8, 39), TIMES, {}) == ["morning"]
+    assert due_briefings(at(8, 40), TIMES, {}) == []
+
+
 def test_start_scheduler_runs_and_stops():
     ctrl = FakeController([True])
+    just_now = (datetime.now() - __import__("datetime").timedelta(minutes=1)).time()
     cfg = Config("k", "a", __import__("pathlib").Path("/tmp/v"), None,
-                 morning_time=time(0, 0), evening_time=time(23, 59))
+                 morning_time=just_now, evening_time=time(23, 59))
     stop = threading.Event()
     thread = start_scheduler(ctrl, cfg, stop)
     for _ in range(200):
