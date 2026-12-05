@@ -342,6 +342,7 @@ Template (exact):
   - Voice mode: `start_session()`, `done.wait(max_seconds)`, `end_session()`, `wait_for_session_end()`.
   - Text mode: after `start_session()`, read stdin lines and `send_user_message(line)` until the line is `/quit`, EOF, or `done` is set. Then end the session as above.
   - Imports: `from elevenlabs.client import ElevenLabs` and `from elevenlabs.conversational_ai.conversation import Conversation, ConversationInitiationData`.
+  - Checked against the installed SDK (2.81.0): `start_session()` takes no arguments; `send_user_message(text: str)` exists; with `audio_interface=None` the SDK itself sets `text_only: True` at the top level of the override. So in text mode, first try **without** adding `"conversation": {"text_only": True}` yourself.
 - [ ] **Step 2: `__main__`:**
   - `--text` runs exactly one `run_conversation(text_mode=True)` for `--trigger` / `--app` and exits.
   - Otherwise it builds the vault, body and `Controller(runner=lambda t: run_conversation(...))`, then starts:

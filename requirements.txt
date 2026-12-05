@@ -1,0 +1,7 @@
+elevenlabs[pyaudio]
+fastapi
+uvicorn
+pyserial
+python-dotenv
+pytest
+httpx
