@@ -24,7 +24,7 @@ pytest -v
 
 ```bash
 python -m brain --text                                  # one typed conversation, no audio
-python -m brain --text --trigger app_open --app TikTok  # logs a TikTok open, robot opens with it
+python -m brain --text --trigger app_open --app Instagram  # logs a Instagram open, robot opens with it
 python -m brain --text --trigger evening                # evening review in text
 python -m brain                                         # the robot: Enter or the button = talk
 python -m brain --no-body                               # same, FakeBody even if BODY_PORT is set
@@ -33,7 +33,7 @@ python -m brain --trigger morning                       # robot mode, starts wit
 
 Text mode ends on `/quit`, end of input, or when the agent hangs up. It needs the agent's **Text only** override enabled (Security → Overrides): the brain sends `{"conversation": {"text_only": true}}` because the SDK's own top-level flag is ignored by the server, and without it typed lines get no answer and TTS minutes are spent.
 
-Robot mode prints `Ready. Press Enter to talk. Events on :8765`, runs one conversation at a time (3 min cap), and prints `Ready` again after each. Ctrl-C quits.
+Robot mode prints `Ready. Enter = talk, m = morning, e = evening, i = Instagram opened. Events on :8765`. Type the letter, then Enter, to start that conversation (handy for the demo: `m`, then a few `i`/Enter talks, then `e`). It runs one conversation at a time and ends it when the robot hangs up, when you stay quiet for 20 s after its reply, or after 3 min. Then it prints `Ready` again. Ctrl-C quits.
 
 ## ElevenLabs agent
 
@@ -73,34 +73,34 @@ The brain listens on `0.0.0.0:8765` (`HTTP_PORT`). Laptop and iPhones must be on
 
 | Request | Effect |
 |---|---|
-| `POST /event` `{"type": "app_open", "app": "TikTok"}` | Logs `Opened TikTok` under `## Phone`; starts a conversation unless one is running or the cooldown (`EVENT_COOLDOWN_MIN`, `0` = off) hasn't passed. Replies `{"logged": true, "count": n, "triggered": bool}` |
+| `POST /event` `{"type": "app_open", "app": "Instagram"}` | Logs `Opened Instagram` under `## Phone`; starts a conversation unless one is running or the cooldown (`EVENT_COOLDOWN_MIN`, `0` = off) hasn't passed. Replies `{"logged": true, "count": n, "triggered": bool}` |
 | `POST /trigger/{morning,evening,talk}` | Starts that conversation now. Replies `{"triggered": bool}` |
 | `GET /health` | `ok` |
 
 Without a phone (also the stage fallback):
 
 ```bash
-python scripts/fake_events.py TikTok              # one app-open event
+python scripts/fake_events.py Instagram              # one app-open event
 curl -X POST localhost:8765/trigger/evening       # skip waiting for 20:00
 ```
 
 ### iPhone Shortcut (once per phone)
 
 1. Find the laptop's IP: `ipconfig getifaddr en0`.
-2. On the iPhone: **Shortcuts → Automation → New Automation → App**. Pick **TikTok**, choose **Is Opened**, and **Run Immediately** (not "Ask Before Running"). Next.
+2. On the iPhone: **Shortcuts → Automation → New Automation → App**. Pick **Instagram**, choose **Is Opened**, and **Run Immediately** (not "Ask Before Running"). Next.
 3. **New Blank Automation → Add Action → Get Contents of URL**:
    - URL: `http://<laptop-ip>:8765/event`
    - Show More → Method: **POST**
-   - Request Body: **JSON**; add a Text field `type` = `app_open` and a Text field `app` = `TikTok`.
-4. Save. Open TikTok: the brain's terminal shows the POST and today's daily note gets `- HH:MM Opened TikTok` under `## Phone`.
+   - Request Body: **JSON**; add a Text field `type` = `app_open` and a Text field `app` = `Instagram`.
+4. Save. Open Instagram: the brain's terminal shows the POST and today's daily note gets `- HH:MM Opened Instagram` under `## Phone`.
 
 If nothing arrives, check that the phone and laptop are on the same hotspot, the macOS firewall allows incoming connections for Python, and `curl http://<laptop-ip>:8765/health` works from another device. (Not verified on a real phone yet.)
 
-Morning (`MORNING_TIME`, default 08:30) and evening (`EVENING_TIME`, default 20:00) briefings start by themselves once per day.
+Morning (`MORNING_TIME`, default 08:30) and evening (`EVENING_TIME`, default 20:00) briefings start by themselves once per day, only in the 10 minutes after their time; if the robot wasn't running then, that briefing is skipped (start it by hand with `m` / `e`).
 
 ## Demo vault
 
-`vault_seed/` holds the demo history: `Me.md`, `Commitments.md` (2 done, 2 open, one overdue), `Projects/Robot arm.md` and three daily notes with logs and TikTok opens. Set `VAULT_PATH` in `.env` to a folder used only for the demo, then:
+`vault_seed/` holds the demo history: `Me.md`, `Commitments.md` (2 done, 2 open, one overdue), `Projects/Robot arm.md` and three daily notes with logs and Instagram opens. Set `VAULT_PATH` in `.env` to a folder used only for the demo, then:
 
 ```bash
 python scripts/reset_vault.py          # shows the target, asks y/N

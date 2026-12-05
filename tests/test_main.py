@@ -21,7 +21,7 @@ def runs(monkeypatch, tmp_path):
 
 def test_parse_args_defaults():
     args = entry.parse_args([])
-    assert args.text is False and args.trigger is None and args.app == "TikTok" and args.no_body is False
+    assert args.text is False and args.trigger is None and args.app == "Instagram" and args.no_body is False
 
 
 def test_parse_args_rejects_unknown_trigger():
@@ -55,3 +55,13 @@ def test_missing_config_exits_with_message(monkeypatch, capsys):
     monkeypatch.setattr(entry, "load_config", broken)
     assert entry.main(["--text"]) == 2
     assert "AGENT_ID" in capsys.readouterr().err
+
+
+def test_keyboard_keys_pick_the_conversation():
+    from brain.__main__ import keyboard_trigger
+    assert keyboard_trigger("", "Instagram") == Trigger("talk")
+    assert keyboard_trigger("t", "Instagram") == Trigger("talk")
+    assert keyboard_trigger("m", "Instagram") == Trigger("morning")
+    assert keyboard_trigger(" E \n", "Instagram") == Trigger("evening")
+    assert keyboard_trigger("i", "Instagram") == Trigger("app_open", "Instagram")
+    assert keyboard_trigger("x", "Instagram") is None

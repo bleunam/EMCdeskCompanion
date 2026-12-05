@@ -29,13 +29,23 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--text", action="store_true", help="one typed conversation, then exit")
     parser.add_argument("--trigger", choices=KINDS, default=None,
                         help="why the conversation starts (text mode default: talk; voice mode: start one right away)")
-    parser.add_argument("--app", default="TikTok", help="app name for --trigger app_open (default: TikTok)")
+    parser.add_argument("--app", default="Instagram", help="app name for --trigger app_open (default: Instagram)")
     parser.add_argument("--no-body", action="store_true", help="use FakeBody even if BODY_PORT is set")
     return parser.parse_args(argv)
 
 
 def _trigger(kind: str, app: str) -> Trigger:
     return Trigger("app_open", app) if kind == "app_open" else Trigger(kind)
+
+
+KEYS = {"": "talk", "t": "talk", "m": "morning", "e": "evening", "i": "app_open"}
+KEY_HELP = "Enter = talk, m = morning, e = evening, i = {app} opened"
+
+
+def keyboard_trigger(line: str, app: str) -> Trigger | None:
+    """What a typed line (then Enter) starts; None for unknown keys."""
+    kind = KEYS.get(line.strip().lower())
+    return _trigger(kind, app) if kind else None
 
 
 def _run_text(cfg: Config, vault: Vault, body: Body, trigger: Trigger) -> None:
@@ -45,8 +55,8 @@ def _run_text(cfg: Config, vault: Vault, body: Body, trigger: Trigger) -> None:
     run_conversation(cfg, vault, body, trigger, text_mode=True)
 
 
-def _run_robot(cfg: Config, vault: Vault, body: Body, first: Trigger | None) -> None:
-    ready = f"Ready. Press Enter to talk. Events on :{cfg.http_port}"
+def _run_robot(cfg: Config, vault: Vault, body: Body, first: Trigger | None, app: str) -> None:
+    ready = f"Ready. {KEY_HELP.format(app=app)}. Events on :{cfg.http_port}"
     stop = threading.Event()
 
     def runner(trigger: Trigger) -> None:
@@ -64,8 +74,14 @@ def _run_robot(cfg: Config, vault: Vault, body: Body, first: Trigger | None) -> 
     body.on_button(lambda: controller.submit(Trigger("talk")))
 
     def keyboard() -> None:
-        for _ in sys.stdin:  # Enter = talk
-            controller.submit(Trigger("talk"))
+        for line in sys.stdin:
+            trigger = keyboard_trigger(line, app)
+            if trigger is None:
+                print(f"[keys] unknown key {line.strip()!r}. {KEY_HELP.format(app=app)}", flush=True)
+                continue
+            if trigger.kind == "app_open" and not controller.busy:
+                vault.log_phone(app, datetime.now())  # same as a real phone event
+            controller.submit(trigger)
 
     threading.Thread(target=keyboard, name="keyboard", daemon=True).start()
     if first is not None:
@@ -94,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
             _run_text(cfg, vault, body, _trigger(args.trigger or "talk", args.app))
         else:
             first = _trigger(args.trigger, args.app) if args.trigger else None
-            _run_robot(cfg, vault, body, first)
+            _run_robot(cfg, vault, body, first, args.app)
     finally:
         body.close()
     return 0

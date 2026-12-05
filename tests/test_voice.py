@@ -150,3 +150,48 @@ def test_start_failure_still_resets_face(cfg, vault):
         voice.run_conversation(cfg, vault, body, Trigger("talk"), max_seconds=1)
     assert body.log[-1] == "FACE neutral"
     assert FakeConversation.instances[0].calls == ["start", "end"]  # tools thread stopped, no wait
+
+
+# --- silence fallback: end the call when the user stays quiet after the robot finished talking ---
+
+def test_idle_not_expired_before_robot_finished_first_turn():
+    t = voice.IdleTimer(idle_s=20)
+    t.speaking_changed(True, now=0)
+    assert not t.expired(now=100)  # robot still talking: never idle
+
+
+def test_idle_counts_from_end_of_robot_reply():
+    t = voice.IdleTimer(idle_s=20)
+    t.speaking_changed(True, now=0)
+    t.speaking_changed(False, now=5)
+    assert not t.expired(now=24)
+    assert t.expired(now=26)
+
+
+def test_robot_reprompt_does_not_reset_idle():
+    t = voice.IdleTimer(idle_s=20)
+    t.speaking_changed(True, now=0)
+    t.speaking_changed(False, now=5)
+    t.speaking_changed(True, now=12)   # "You there?"
+    t.speaking_changed(False, now=14)
+    assert t.expired(now=26)
+
+
+def test_user_speech_restarts_idle_after_next_reply():
+    t = voice.IdleTimer(idle_s=20)
+    t.speaking_changed(True, now=0)
+    t.speaking_changed(False, now=5)
+    t.user_spoke(now=20)
+    t.speaking_changed(True, now=21)
+    t.speaking_changed(False, now=30)
+    assert not t.expired(now=49)
+    assert t.expired(now=51)
+
+
+def test_user_speech_without_reply_counts_from_speech():
+    t = voice.IdleTimer(idle_s=20)
+    t.speaking_changed(True, now=0)
+    t.speaking_changed(False, now=5)
+    t.user_spoke(now=20)
+    assert not t.expired(now=39)
+    assert t.expired(now=41)
