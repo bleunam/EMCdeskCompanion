@@ -45,7 +45,9 @@ Source of truth in the repo:
 
 The sync re-sends the agent's current `tool_ids` with the prompt and checks afterwards that the 7 client tools and End call are still attached (it exits with a warning if not).
 
-Values used (fill in after setup):
-- LLM: _
-- Voice: _
-- First sync kept the 7 tools and End call attached: _ (yes/no)
+Values used (set up on 2026-12-05 through the ElevenLabs MCP server instead of by hand; same settings as the steps above):
+- Agent: `EMC Desk Companion`, `AGENT_ID=agent_4701m91ys1nke438bdybdexw0mn4` (in Manuel's ElevenLabs workspace; an API key from that workspace is needed to use it)
+- LLM: `claude-haiku-5-5`, reasoning effort `none`
+- Voice: the workspace default agent voice (`cjVigY5qzO86Huf0OWal`), to be replaced once the personality is decided
+- Tools: the 7 client tools from `agent/tools.json` + End call; overrides `first_message` and `text_only` enabled; first-message interruptions disabled
+- First sync kept the 7 tools and End call attached: _ (yes/no, fill in after the first `python scripts/sync_agent.py`)
