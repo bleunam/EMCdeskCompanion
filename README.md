@@ -50,4 +50,4 @@ Values used (set up on 2026-12-05 through the ElevenLabs MCP server instead of b
 - LLM: `claude-haiku-5-5`, reasoning effort `none`
 - Voice: the workspace default agent voice (`cjVigY5qzO86Huf0OWal`), to be replaced once the personality is decided
 - Tools: the 7 client tools from `agent/tools.json` + End call; overrides `first_message` and `text_only` enabled; first-message interruptions disabled
-- First sync kept the 7 tools and End call attached: _ (yes/no, fill in after the first `python scripts/sync_agent.py`)
+- First sync kept the 7 tools and End call attached: yes (2026-12-05, `Synced prompt (5446 chars)`, `Client tools attached: 7 | system tools: end_call`)
