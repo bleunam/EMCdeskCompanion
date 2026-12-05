@@ -50,6 +50,7 @@ void traiterLigne(String s) {
 
   if (cmd == "FACE") {
     if (!faceSet(arg)) faceSet("neutral");  // humeur inconnue -> neutral
+    if (!arg.equalsIgnoreCase("sad")) earsCenter();  // oreilles baissées par REST -> remontent
   } else if (cmd == "TALK") {
     faceTalk(arg == "1" || arg.equalsIgnoreCase("on"));
   } else if (cmd == "MOVE") {
