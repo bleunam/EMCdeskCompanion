@@ -41,7 +41,7 @@ def test_dynamic_variables_include_vault_data(vault):
     assert "- 18:30 Shipped the vault" in v["yesterday"]
     assert "^c1" in v["open_commitments"] and "Order servo" in v["open_commitments"]
     assert "Wants to ship the robot" in v["profile"]
-    assert v["trigger"] == "Evening review."
+    assert v["trigger"] == "Evening review. Phone opens logged today: none."
 
 
 def test_done_commitments_are_not_in_context(vault):
@@ -100,3 +100,14 @@ def test_evening_first_message_for_one_and_none(vault):
     assert "nothing was on your list" in first_message_for(Trigger("evening"), vault, NOW)
     vault.add_commitment("a", date(2026, 12, 5))
     assert first_message_for(Trigger("evening"), vault, NOW) == "Day's over. One open commitment. Let's see if it got done."
+
+
+def test_evening_trigger_lists_todays_phone_opens_only(vault):
+    from datetime import timedelta
+    vault.log_phone("Instagram", NOW - timedelta(days=1))  # yesterday must not count
+    vault.log_phone("Instagram", NOW)
+    vault.log_phone("TikTok", NOW)
+    vault.log_phone("Instagram", NOW)
+    assert describe_trigger(Trigger("evening"), vault, NOW) == (
+        "Evening review. Phone opens logged today: Instagram 2, TikTok 1."
+    )

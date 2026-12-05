@@ -44,7 +44,9 @@ def describe_trigger(trigger: Trigger, vault: Vault, now: datetime) -> str:
     if trigger.kind == "morning":
         return "Morning briefing."
     if trigger.kind == "evening":
-        return "Evening review."
+        counts = vault.phone_counts(now.date())
+        opens = ", ".join(f"{app} {n}" for app, n in counts.items()) or "none"
+        return f"Evening review. Phone opens logged today: {opens}."
     if trigger.kind == "app_open":
         app = trigger.app or "an app"
         n = _app_opens(trigger, vault, now)
