@@ -273,3 +273,46 @@ def test_face_forwards_gestures_while_active():
     body = FakeBody()
     voice.ConversationFace(body).move("nod")
     assert body.log[-1] == "MOVE nod"
+
+
+# --- goodbye fallback: the robot said bye but end_call never arrived ---
+
+@pytest.mark.parametrize("text", [
+    "Bye, take care of yourself. Talk later.",
+    "Fine. Go order it. Bye!",
+    "Goodbye.",
+    "Now get back to it. See you.",
+    "Later, then. Catch you later."
+])
+def test_goodbye_lines(text):
+    assert voice.is_goodbye(text)
+
+
+@pytest.mark.parametrize("text", [
+    "Bye-bye excuses. What's the plan for the servo?",
+    "Do it later? No. Do it now.",
+    "Talk later about the slides?",
+    "Fine, I'll ask you about it later.",
+    "",
+])
+def test_not_goodbye_lines(text):
+    assert not voice.is_goodbye(text)
+
+
+def test_goodbye_ends_after_short_quiet():
+    t = voice.IdleTimer(idle_s=20)
+    t.speaking_changed(True, now=0)
+    t.goodbye_heard(now=0.5)          # text arrives while the audio plays
+    assert not t.expired(now=5)       # still talking
+    t.speaking_changed(False, now=6)
+    assert not t.expired(now=7)
+    assert t.expired(now=8.5)
+
+
+def test_user_answer_cancels_goodbye():
+    t = voice.IdleTimer(idle_s=20)
+    t.speaking_changed(True, now=0)
+    t.goodbye_heard(now=0.5)
+    t.speaking_changed(False, now=2)
+    t.user_spoke(now=3)               # "wait, one more thing"
+    assert not t.expired(now=10)

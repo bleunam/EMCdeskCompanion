@@ -1,5 +1,6 @@
 """One ElevenLabs conversation: context in, client tools wired, face driven, then cleanly ended."""
 import queue
+import re
 import sys
 import threading
 import time
@@ -19,7 +20,18 @@ from brain.vault import Vault
 QUIT = "/quit"
 CONNECT_TIMEOUT_S = 10.0
 IDLE_S = 20.0  # silence fallback when the agent doesn't call end_call
+GOODBYE_S = 2.0  # after a spoken goodbye, this much quiet ends the call even without end_call
 POLL_S = 0.25
+
+_GOODBYE = re.compile(
+    r"\b(good ?bye|bye|talk (to you )?later|see (you|ya)( later)?|catch you later)\b[.!]*$", re.IGNORECASE
+)
+
+
+def is_goodbye(text: str) -> bool:
+    """True when the robot's reply ends on a goodbye ("...Now go. Bye.", "Talk later!")."""
+    last = re.split(r"(?<=[.!?])\s+", (text or "").strip())[-1]
+    return bool(_GOODBYE.search(last))
 
 
 class IdleTimer:
@@ -34,10 +46,14 @@ class IdleTimer:
         self._speaking = False
         self._since: float | None = None  # None until the robot finished its first turn
         self._waiting_for_reply = True
+        self._goodbye = False
+        self._goodbye_done: float | None = None  # when the robot finished saying goodbye
 
     def speaking_changed(self, speaking: bool, now: float) -> None:
         with self._lock:
             self._speaking = speaking
+            if self._goodbye:
+                self._goodbye_done = None if speaking else now
             if not speaking and self._waiting_for_reply:
                 self._since = now
                 self._waiting_for_reply = False
@@ -46,10 +62,22 @@ class IdleTimer:
         with self._lock:
             self._since = now
             self._waiting_for_reply = True
+            self._goodbye = False
+            self._goodbye_done = None
+
+    def goodbye_heard(self, now: float) -> None:
+        """The robot said goodbye: once it stops talking, a short silence is enough to end."""
+        with self._lock:
+            self._goodbye = True
+            self._goodbye_done = None if self._speaking else now
 
     def expired(self, now: float) -> bool:
         with self._lock:
-            return not self._speaking and self._since is not None and now - self._since > self.idle_s
+            if self._speaking:
+                return False
+            if self._goodbye_done is not None and now - self._goodbye_done > GOODBYE_S:
+                return True
+            return self._since is not None and now - self._since > self.idle_s
 
 
 class ConversationFace:
@@ -174,7 +202,7 @@ def _wait_voice(done: threading.Event, idle: IdleTimer, max_seconds: float) -> N
     while not done.wait(min(POLL_S, max_seconds)):
         now = time.monotonic()
         if idle.expired(now):
-            print(f"[voice] no answer for {idle.idle_s:.0f} s, ending the conversation", flush=True)
+            print("[voice] quiet after the robot's last line, ending the conversation", flush=True)
             return
         if now >= deadline:
             print(f"[voice] {max_seconds} s cap reached, ending the conversation", flush=True)
@@ -202,6 +230,11 @@ def run_conversation(
         idle.user_spoke(time.monotonic())
         _print_user(text)
 
+    def on_agent_response(text: str) -> None:
+        _print_agent(text)
+        if is_goodbye(text):
+            idle.goodbye_heard(time.monotonic())
+
     conv: Conversation | None = None
     started = False
     try:
@@ -212,7 +245,7 @@ def run_conversation(
             audio_interface=None if text_mode else HalfDuplexAudio(on_speaking_change=on_speaking_change),
             config=_initiation_data(vault, trigger, datetime.now(), text_mode),
             client_tools=build_client_tools(make_handlers(vault, face)),
-            callback_agent_response=_print_agent,
+            callback_agent_response=_print_agent if text_mode else on_agent_response,
             callback_user_transcript=None if text_mode else on_user_transcript,
             callback_disconnect=lambda details: done.set(),
         )
