@@ -3,6 +3,7 @@
 // Le PC (le brain) envoie une commande par ligne sur l'USB (115200) :
 //   FACE <neutral|happy|angry|sad|tired|listening|thinking|talking>
 //   MOVE <wave|nod|shake|flex|rest>
+//   TALK <1|0>     le robot parle / se tait : sautillements par-dessus l'humeur, sans la changer
 // L'ESP32 répond : READY au démarrage, BTN quand on appuie sur le bouton.
 // Les lignes qui commencent par "#" sont des infos pour les humains ; le brain les ignore.
 //
@@ -31,6 +32,7 @@ uint32_t btnChangement = 0;
 void printHelp() {
   Serial.println(F("# FACE <neutral|happy|angry|sad|tired|listening|thinking|talking>"));
   Serial.println(F("# MOVE <wave|nod|shake|flex|rest>"));
+  Serial.println(F("# TALK <1|0>"));
   Serial.println(F("# LOOK <N|NE|E|SE|S|SW|W|NW|C> | LAUGH | CONFUSED | BLINK | ROT | MIRE | POS | PING"));
 #ifdef MODE_TEST
   Serial.println(F("# MODE_TEST : <id> <position>   ex : 1 512"));
@@ -48,6 +50,8 @@ void traiterLigne(String s) {
 
   if (cmd == "FACE") {
     if (!faceSet(arg)) faceSet("neutral");  // humeur inconnue -> neutral
+  } else if (cmd == "TALK") {
+    faceTalk(arg == "1" || arg.equalsIgnoreCase("on"));
   } else if (cmd == "MOVE") {
     earsPlay(arg);                          // geste inconnu -> ignoré
   } else if (cmd == "LOOK") {

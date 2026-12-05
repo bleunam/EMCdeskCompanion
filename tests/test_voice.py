@@ -195,3 +195,81 @@ def test_user_speech_without_reply_counts_from_speech():
     t.user_spoke(now=20)
     assert not t.expired(now=39)
     assert t.expired(now=41)
+
+
+# --- the agent's mood stays on screen while the robot talks ---
+
+def test_face_without_mood_switches_talking_and_listening():
+    body = FakeBody()
+    f = voice.ConversationFace(body)
+    f.speaking(True)
+    f.speaking(False)
+    assert body.log == ["FACE listening", "FACE talking", "FACE listening"]
+
+
+def test_mood_set_while_talking_keeps_talking_on_top():
+    body = FakeBody()
+    f = voice.ConversationFace(body)
+    f.speaking(True)
+    body.log.clear()
+    f.face("angry")
+    f.speaking(False)
+    f.speaking(True)
+    assert body.log == ["FACE angry", "TALK 1", "TALK 0", "TALK 1"]
+
+
+def test_mood_set_while_quiet_then_talking():
+    body = FakeBody()
+    f = voice.ConversationFace(body)
+    body.log.clear()
+    f.face("happy")
+    f.speaking(True)
+    assert body.log == ["FACE happy", "TALK 1"]
+
+
+def test_neutral_mood_goes_back_to_listening_face():
+    body = FakeBody()
+    f = voice.ConversationFace(body)
+    f.face("sad")
+    body.log.clear()
+    f.face("neutral")
+    f.speaking(True)
+    assert body.log == ["FACE listening", "FACE talking"]
+
+
+def test_same_face_is_not_resent():
+    body = FakeBody()
+    f = voice.ConversationFace(body)
+    f.face("angry")
+    body.log.clear()
+    f.face("angry")
+    assert body.log == []
+
+
+def test_closed_face_ignores_late_updates():
+    body = FakeBody()
+    f = voice.ConversationFace(body)
+    f.close()
+    body.log.clear()
+    f.speaking(True)
+    f.face("angry")
+    assert body.log == []
+
+
+def test_tools_drive_the_conversation_face(cfg, vault, monkeypatch):
+    seen = []
+    real = voice.make_handlers
+    monkeypatch.setattr(voice, "make_handlers", lambda v, b: seen.append(b) or real(v, b))
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    body = FakeBody()
+    voice.run_conversation(cfg, vault, body, Trigger("talk"), text_mode=True)
+    assert isinstance(seen[0], voice.ConversationFace)
+    assert body.log == ["FACE listening", "FACE neutral"]
+    seen[0].move("nod")  # a tool call after the end: ignored
+    assert body.log[-1] == "FACE neutral"
+
+
+def test_face_forwards_gestures_while_active():
+    body = FakeBody()
+    voice.ConversationFace(body).move("nod")
+    assert body.log[-1] == "MOVE nod"

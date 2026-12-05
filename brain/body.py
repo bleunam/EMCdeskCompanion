@@ -1,7 +1,8 @@
 """The robot's body: an ESP32 on USB serial, or a FakeBody that just prints.
 
 Serial protocol (115200 baud, one ASCII line per message):
-  laptop -> ESP32: `FACE <mood>`, `MOVE <gesture>`
+  laptop -> ESP32: `FACE <mood>`, `MOVE <gesture>`, `TALK 1|0` (talking bounce on top of the mood;
+                   any FACE line turns it off, except `FACE talking`)
   ESP32 -> laptop: `READY` on boot, `BTN` when the button is pressed
 """
 import threading
@@ -17,6 +18,7 @@ GESTURES = ("wave", "nod", "shake", "flex", "rest")
 class Body(Protocol):
     def face(self, mood: str) -> None: ...
     def move(self, gesture: str) -> None: ...
+    def talk(self, on: bool) -> None: ...
     def on_button(self, cb: Callable[[], None]) -> None: ...
     def close(self) -> None: ...
 
@@ -48,6 +50,9 @@ class FakeBody:
         if line:
             self._send(line)
 
+    def talk(self, on: bool) -> None:
+        self._send(f"TALK {1 if on else 0}")
+
     def on_button(self, cb: Callable[[], None]) -> None:
         self._button_cb = cb
 
@@ -77,6 +82,9 @@ class SerialBody:
         line = _move_line(gesture)
         if line:
             self._send(line)
+
+    def talk(self, on: bool) -> None:
+        self._send(f"TALK {1 if on else 0}")
 
     def on_button(self, cb: Callable[[], None]) -> None:
         # The reader starts with the first callback so no BTN line is read before someone listens.

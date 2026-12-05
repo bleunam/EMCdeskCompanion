@@ -208,11 +208,12 @@ Laptop → ESP32:
 |---|---|
 | `FACE <mood>` | `neutral`, `happy`, `angry`, `sad`, `tired`, `listening`, `thinking`, `talking` |
 | `MOVE <gesture>` | `wave`, `nod`, `shake`, `flex`, `rest` |
+| `TALK <1\|0>` | talking bounce on top of the current face; any `FACE` line turns it off |
 
 ESP32 → laptop: `READY` on boot, `BTN` on button press.
 
 - `body.py` exposes `Body.face(mood)`, `Body.move(gesture)` and a callback for `BTN`. If `BODY_PORT` is unset or the board is missing, a `FakeBody` prints the commands, so the brain always runs without hardware.
-- The brain sets faces itself: `listening` when a conversation starts, `talking` while audio plays, `neutral` when idle. The agent adds emotion through `set_mood`; gestures follow moods (angry → shake, happy → nod/wave, flex on a streak).
+- The brain sets faces itself: `listening` when a conversation starts, `talking` while audio plays, `neutral` when idle. The agent adds emotion through `set_mood`; that mood stays on screen while the robot talks (`TALK 1`/`TALK 0` adds the bounce) until the agent sets `neutral` (`ConversationFace` in `voice.py`); gestures follow moods (angry → shake, happy → nod/wave, flex on a streak).
 - Firmware: Arduino. OLED eyes via a ready-made library (FluxGarage RoboEyes for SSD1306 OLEDs supports moods; check it fits our display), servos via `ESP32Servo`. **Servos powered from a separate 5 V supply with a common ground**, otherwise the ESP32 browns out.
 
 ### 5.8 Config

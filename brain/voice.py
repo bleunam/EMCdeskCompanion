@@ -52,6 +52,63 @@ class IdleTimer:
             return not self._speaking and self._since is not None and now - self._since > self.idle_s
 
 
+class ConversationFace:
+    """The face during one conversation: the agent's mood stays on screen while the robot talks.
+
+    No mood (or `neutral`): the face switches between `talking` and `listening` as before.
+    A mood from `set_mood` (angry, happy...): the face keeps it, and `TALK 1|0` adds the talking bounce.
+    Passed to the tools in place of the body, so `set_mood` goes through here.
+    """
+
+    _NO_MOOD = ("neutral", "listening", "talking")
+
+    def __init__(self, body: Body) -> None:
+        self._body = body
+        self._lock = threading.Lock()
+        self._mood: str | None = None
+        self._is_speaking = False
+        self._active = True
+        self._shown: str | None = None
+        self._talk_on = False  # what the ESP32 is doing now
+        self._update()
+
+    def face(self, mood: str) -> None:
+        with self._lock:
+            self._mood = None if mood in self._NO_MOOD else mood
+            self._update()
+
+    def speaking(self, speaking: bool) -> None:
+        with self._lock:
+            self._is_speaking = speaking
+            self._update()
+
+    def move(self, gesture: str) -> None:
+        if self._active:
+            self._body.move(gesture)
+
+    def talk(self, on: bool) -> None:
+        self.speaking(on)
+
+    def on_button(self, cb) -> None:
+        self._body.on_button(cb)
+
+    def close(self) -> None:
+        with self._lock:
+            self._active = False
+
+    def _update(self) -> None:
+        if not self._active:  # a late callback must not undo the idle face
+            return
+        shown = self._mood or ("talking" if self._is_speaking else "listening")
+        if shown != self._shown:
+            self._body.face(shown)
+            self._shown = shown
+            self._talk_on = shown == "talking"  # the ESP32 resets the bounce on every FACE
+        if self._mood and self._talk_on != self._is_speaking:
+            self._body.talk(self._is_speaking)
+            self._talk_on = self._is_speaking
+
+
 def _print_agent(text: str) -> None:
     print(f"\nRobot: {text}", flush=True)
 
@@ -134,20 +191,17 @@ def run_conversation(
     max_seconds: int = 180,
 ) -> None:
     done = threading.Event()
-    active = threading.Event()
-    active.set()
     idle = IdleTimer()
+    face = ConversationFace(body)
 
     def on_speaking_change(speaking: bool) -> None:
         idle.speaking_changed(speaking, time.monotonic())
-        if active.is_set():  # a late callback must not undo the idle face
-            body.face("talking" if speaking else "listening")
+        face.speaking(speaking)
 
     def on_user_transcript(text: str) -> None:
         idle.user_spoke(time.monotonic())
         _print_user(text)
 
-    body.face("listening")
     conv: Conversation | None = None
     started = False
     try:
@@ -157,7 +211,7 @@ def run_conversation(
             requires_auth=True,
             audio_interface=None if text_mode else HalfDuplexAudio(on_speaking_change=on_speaking_change),
             config=_initiation_data(vault, trigger, datetime.now(), text_mode),
-            client_tools=build_client_tools(make_handlers(vault, body)),
+            client_tools=build_client_tools(make_handlers(vault, face)),
             callback_agent_response=_print_agent,
             callback_user_transcript=None if text_mode else on_user_transcript,
             callback_disconnect=lambda details: done.set(),
@@ -176,5 +230,5 @@ def run_conversation(
                     conversation_id = conv.wait_for_session_end()
                     print(f"[voice] conversation ended ({conversation_id})", flush=True)
         finally:
-            active.clear()
+            face.close()
             body.face("neutral")

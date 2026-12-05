@@ -6,6 +6,7 @@ void faceBegin();
 void faceUpdate();                // à appeler dans loop()
 
 bool faceSet(String mood);        // neutral happy angry sad tired listening thinking talking
+void faceTalk(bool on);           // sautillements de parole par-dessus l'humeur actuelle
 bool faceLook(String dir);        // N NE E SE S SW W NW, ou C (centre)
 void faceLaugh();
 void faceConfused();
