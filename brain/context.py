@@ -6,10 +6,12 @@ from datetime import datetime, timedelta
 from brain.triggers import Trigger
 from brain.vault import Vault
 
-# Personality-neutral placeholders; the team rewrites these.
-MORNING_FIRST = "Morning. What are the three things you're getting done today?"
-EVENING_FIRST = "Day's done. You had {n} open commitments. Let's go through them."
-APP_OPEN_FIRST = "{app} again? That's {n} times today. What are you supposed to be doing?"
+# Tough-coach opening lines (agent/personality.md). Short: the agent's rules allow two sentences.
+MORNING_FIRST = "Morning. Three things you're getting done today. Go."
+EVENING_FIRST = "Day's over. You had {n} open commitments. Let's see what actually got done."
+EVENING_FIRST_ONE = "Day's over. One open commitment. Let's see if it got done."
+EVENING_FIRST_NONE = "Day's over and nothing was on your list. So, what did you get done?"
+APP_OPEN_FIRST = "{app}. Again. That's {n} times today. What are you supposed to be doing?"
 # Reads sensibly for the very first open of the day ("1 times" does not).
 APP_OPEN_FIRST_ONCE = "{app}? Already? What are you supposed to be doing right now?"
 
@@ -54,7 +56,10 @@ def first_message_for(trigger: Trigger, vault: Vault, now: datetime) -> str | No
     if trigger.kind == "morning":
         return MORNING_FIRST
     if trigger.kind == "evening":
-        return EVENING_FIRST.format(n=len(vault.open_commitments()))
+        n = len(vault.open_commitments())
+        if n == 0:
+            return EVENING_FIRST_NONE
+        return EVENING_FIRST_ONE if n == 1 else EVENING_FIRST.format(n=n)
     if trigger.kind == "app_open":
         app = trigger.app or "Your phone"
         n = _app_opens(trigger, vault, now)

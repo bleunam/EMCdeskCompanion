@@ -109,7 +109,7 @@ def test_app_open_overrides_first_message(cfg, vault, monkeypatch):
     vault.log_phone("TikTok", now)
     voice.run_conversation(cfg, vault, FakeBody(), Trigger("app_open", "TikTok"), text_mode=True)
     override = FakeConversation.instances[0].config.conversation_config_override
-    assert override == {"agent": {"first_message": "TikTok again? That's 2 times today. What are you supposed to be doing?"},
+    assert override == {"agent": {"first_message": "TikTok. Again. That's 2 times today. What are you supposed to be doing?"},
                         "conversation": {"text_only": True}}
 
 

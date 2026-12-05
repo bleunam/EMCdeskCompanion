@@ -117,6 +117,9 @@ class Vault:
     def log(self, text: str, now: datetime) -> None:
         self.append_to_section(now.date(), "Log", f"- {now:%H:%M} {text}")
 
+    def log_briefing(self, text: str, now: datetime) -> None:
+        self.append_to_section(now.date(), "Briefings", f"- {now:%H:%M} {text}")
+
     def log_phone(self, app: str, now: datetime) -> int:
         """Log `Opened {app}`; return that app's open count today after logging."""
         with self._lock:
@@ -194,6 +197,22 @@ class Vault:
                 m = _COMMITMENT_LINE.match(ln)
                 if m and m["id"] == cid and m["mark"] == " ":
                     lines[i] = "- [x]" + ln[len("- [ ]"):]
+                    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                    return True
+            return False
+
+    def reschedule_commitment(self, cid: str, due: date) -> bool:
+        """Set a new due date on the open commitment `cid`; False if not found or already done."""
+        cid = cid.strip()
+        with self._lock:
+            path = self.commitments_path
+            if not path.exists():
+                return False
+            lines = path.read_text(encoding="utf-8").splitlines()
+            for i, ln in enumerate(lines):
+                m = _COMMITMENT_LINE.match(ln)
+                if m and m["id"] == cid and m["mark"] == " ":
+                    lines[i] = f"- [ ] {m['text']} (due {due.isoformat()}) ^{cid}"
                     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
                     return True
             return False

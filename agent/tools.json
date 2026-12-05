@@ -9,10 +9,30 @@
       "properties": {
         "text": {
           "type": "string",
-          "description": "The fact to save, one short sentence. No time stamp, the tool adds it."
+          "description": "The fact to save, one short sentence. Never put a time or date in it: the tool stamps the time itself."
         }
       },
-      "required": ["text"]
+      "required": [
+        "text"
+      ]
+    }
+  },
+  {
+    "type": "client",
+    "name": "log_briefing",
+    "description": "Write the one-line summary of a briefing under today's Briefings section. Call it once at the end of every morning briefing (e.g. 'Top three: order the servo, finish the slides, gym.') and every evening review (e.g. 'Evening review: 1 of 2 done, servo moved to Monday, 4 Instagram opens.').",
+    "expects_response": true,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "One short line summing up the briefing. No time stamp, the tool adds it."
+        }
+      },
+      "required": [
+        "text"
+      ]
     }
   },
   {
@@ -32,7 +52,10 @@
           "description": "Due date as YYYY-MM-DD, computed from {{now}}. 'Today' is the date in {{now}}; 'by Monday' is the next Monday after it."
         }
       },
-      "required": ["text", "due"]
+      "required": [
+        "text",
+        "due"
+      ]
     }
   },
   {
@@ -48,7 +71,32 @@
           "description": "Commitment id like c3, from the open commitments list."
         }
       },
-      "required": ["id"]
+      "required": [
+        "id"
+      ]
+    }
+  },
+  {
+    "type": "client",
+    "name": "reschedule_commitment",
+    "description": "Move an open commitment to a new due date when the user says it will happen later (or earlier) than planned, e.g. 'the servo will be Monday now'. Use this instead of adding a duplicate. Ask first, like add_commitment, unless the user stated the new date themselves.",
+    "expects_response": true,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Commitment id like c3, from the open commitments list."
+        },
+        "due": {
+          "type": "string",
+          "description": "New due date as YYYY-MM-DD, computed from {{now}}."
+        }
+      },
+      "required": [
+        "id",
+        "due"
+      ]
     }
   },
   {
@@ -64,7 +112,9 @@
           "description": "One to three keywords, e.g. 'servo' or 'gym Monday'. Words shorter than 3 letters are ignored."
         }
       },
-      "required": ["query"]
+      "required": [
+        "query"
+      ]
     }
   },
   {
@@ -80,7 +130,9 @@
           "description": "The note's path exactly as search_notes returned it, e.g. 'Daily/2026-12-04.md'."
         }
       },
-      "required": ["path"]
+      "required": [
+        "path"
+      ]
     }
   },
   {
@@ -96,7 +148,9 @@
           "description": "The fact, one short sentence, e.g. 'Wants to go to the gym three times a week.'"
         }
       },
-      "required": ["text"]
+      "required": [
+        "text"
+      ]
     }
   },
   {
@@ -110,10 +164,21 @@
         "mood": {
           "type": "string",
           "description": "The face to show.",
-          "enum": ["neutral", "happy", "angry", "sad", "tired", "listening", "thinking", "talking"]
+          "enum": [
+            "neutral",
+            "happy",
+            "angry",
+            "sad",
+            "tired",
+            "listening",
+            "thinking",
+            "talking"
+          ]
         }
       },
-      "required": ["mood"]
+      "required": [
+        "mood"
+      ]
     }
   }
 ]

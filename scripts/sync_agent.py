@@ -77,8 +77,8 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
-    if len(after_ids) < 7 or "end_call" not in after_builtin:
-        print("Note: expected 7 client tools and the end_call system tool; finish the dashboard setup.")
+    if len(after_ids) < 9 or "end_call" not in after_builtin:
+        print("Note: expected 9 client tools and the end_call system tool; finish the dashboard setup.")
     return 0
 
 

@@ -28,8 +28,8 @@ def h(vault, body):
 def test_handlers_cover_exactly_the_tool_names(h):
     assert set(h) == set(TOOL_NAMES)
     assert TOOL_NAMES == (
-        "log_to_daily", "add_commitment", "complete_commitment", "search_notes",
-        "read_note", "update_profile", "set_mood",
+        "log_to_daily", "log_briefing", "add_commitment", "complete_commitment",
+        "reschedule_commitment", "search_notes", "read_note", "update_profile", "set_mood",
     )
 
 
@@ -118,11 +118,14 @@ def test_body_failure_is_error_not_crash(vault):
 
 def test_tool_call_id_is_ignored(h, vault):
     vault.add_commitment("Order servo", date(2026, 12, 6))
+    vault.add_commitment("Slides", date(2026, 12, 6))
     vault.log("servo", NOW)
     ok = {
         "log_to_daily": {"text": "t"},
         "add_commitment": {"text": "x", "due": "2026-12-07"},
         "complete_commitment": {"id": "c1"},
+        "log_briefing": {"text": "Top three: a, b, c"},
+        "reschedule_commitment": {"id": "c2", "due": "2026-12-08"},
         "search_notes": {"query": "servo"},
         "read_note": {"path": "Commitments.md"},
         "update_profile": {"text": "p"},
@@ -138,3 +141,39 @@ def test_build_client_tools_registers_every_handler(h):
     assert isinstance(ct, ClientTools)
     assert all(ct.is_registered(n) for n in TOOL_NAMES)
     assert ct.tools["log_to_daily"][1] is False  # sync
+
+
+@pytest.mark.parametrize("raw, saved", [
+    ("Opened Instagram for the 4th time at 11:53: said it was a break.", "Opened Instagram for the 4th time: said it was a break."),
+    ("11:53 Opened Instagram", "Opened Instagram"),
+    ("Took a break (at 3:15 pm).", "Took a break."),
+    ("Met Sarah, she can lend a mic", "Met Sarah, she can lend a mic"),
+])
+def test_log_drops_clock_times(h, vault, raw, saved):
+    h["log_to_daily"]({"text": raw})
+    assert f"- 09:12 {saved}" in vault.read_daily(NOW.date())
+
+
+def test_log_only_a_time_is_error(h):
+    assert h["log_to_daily"]({"text": "at 11:53"}).startswith("Error:")
+
+
+def test_log_briefing_goes_under_briefings(h, vault):
+    assert h["log_briefing"]({"text": "Top three: servo, slides, gym."}) == "Saved to today's briefings."
+    note = vault.read_daily(NOW.date())
+    assert note.index("## Briefings") < note.index("- 09:12 Top three: servo, slides, gym.")
+    assert "Top three" not in note[: note.index("## Briefings")]
+
+
+def test_reschedule_commitment(h, vault):
+    vault.add_commitment("Order servo", date(2026, 12, 6))
+    assert h["reschedule_commitment"]({"id": "c1", "due": "2026-12-07"}) == "Moved c1 to 2026-12-07."
+    assert [(c.id, c.text, c.due) for c in vault.open_commitments()] == [("c1", "Order servo", "2026-12-07")]
+
+
+def test_reschedule_errors(h, vault):
+    vault.add_commitment("Order servo", date(2026, 12, 6))
+    assert h["reschedule_commitment"]({"id": "c1", "due": "Monday"}).startswith("Error:")
+    assert h["reschedule_commitment"]({"id": "c9", "due": "2026-12-07"}) == "Error: no open commitment c9."
+    vault.complete_commitment("c1")
+    assert h["reschedule_commitment"]({"id": "c1", "due": "2026-12-07"}) == "Error: no open commitment c1."
