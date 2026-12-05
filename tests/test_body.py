@@ -99,3 +99,14 @@ def test_make_body_falls_back_to_fake_when_port_fails(capsys):
     body = make_body("/dev/does-not-exist-123")
     assert isinstance(body, FakeBody)
     assert "does-not-exist-123" in capsys.readouterr().out
+
+
+def test_talk_lines_on_fake_and_serial_body():
+    fake = FakeBody()
+    fake.talk(True)
+    fake.talk(False)
+    assert fake.log == ["TALK 1", "TALK 0"]
+    port = FakeSerial()
+    body = SerialBody("COM9", serial_factory=lambda *a, **k: port)
+    body.talk(True)
+    assert port.written == [b"TALK 1\n"]

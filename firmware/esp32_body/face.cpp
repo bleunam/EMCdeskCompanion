@@ -149,6 +149,13 @@ bool faceSet(String mood) {
   return true;
 }
 
+// Parole par-dessus l'humeur : ne remet PAS les yeux à zéro, l'humeur (couleur, forme) reste.
+// FACE <humeur> remet talking à false : le brain renvoie TALK 1 après un FACE si le robot parle.
+void faceTalk(bool on) {
+  talking = on;
+  nextTalkBounce = millis();
+}
+
 bool faceLook(String dir) {
   dir.toUpperCase();
   static const char* const NAMES[] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW", "C"};

@@ -68,6 +68,7 @@ Track B is Python on the laptop. F1 is the Arduino sketch on the ESP32. They onl
 | ESP32 → laptop | `READY` | Printed once in `setup()` |
 | laptop → ESP32 | `FACE <mood>` | `neutral happy angry sad tired listening thinking talking` |
 | laptop → ESP32 | `MOVE <gesture>` | `wave nod shake flex rest` (non-blocking) |
+| laptop → ESP32 | `TALK <1\|0>` | Talking bounce on top of the agent's mood; any `FACE` line turns it off |
 | ESP32 → laptop | `BTN` | Button pressed (debounced 50 ms) |
 
 F1 can be built and tested on its own with the Arduino Serial Monitor (plan F1 step 3), before any Track B code exists. B1 can be built and tested with a fake serial object. They are joined in F1 step 4, once B5 exists.

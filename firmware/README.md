@@ -24,6 +24,7 @@ USB série, 115200 bauds, une commande par ligne.
 |---|---|
 | `FACE <mood>` | `neutral` `happy` `angry` `sad` `tired` `listening` `thinking` `talking` (inconnu → `neutral`) |
 | `MOVE <gesture>` | `wave` `nod` `shake` `flex` `rest` (inconnu → ignoré) |
+| `TALK <1\|0>` | le robot parle / se tait : sautillements par-dessus l'humeur, sans la changer. Tout `FACE` remet à 0 (sauf `FACE talking`) |
 
 | ESP32 → PC | Quand |
 |---|---|
