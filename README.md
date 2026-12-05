@@ -20,6 +20,21 @@ Run the tests:
 pytest -v
 ```
 
+## Run the brain
+
+```bash
+python -m brain --text                                  # one typed conversation, no audio
+python -m brain --text --trigger app_open --app TikTok  # logs a TikTok open, robot opens with it
+python -m brain --text --trigger evening                # evening review in text
+python -m brain                                         # the robot: Enter or the button = talk
+python -m brain --no-body                               # same, FakeBody even if BODY_PORT is set
+python -m brain --trigger morning                       # robot mode, starts with the morning briefing
+```
+
+Text mode ends on `/quit`, end of input, or when the agent hangs up. It needs the agent's **Text only** override enabled (Security → Overrides): the brain sends `{"conversation": {"text_only": true}}` because the SDK's own top-level flag is ignored by the server, and without it typed lines get no answer and TTS minutes are spent.
+
+Robot mode prints `Ready. Press Enter to talk. Events on :8765`, runs one conversation at a time (3 min cap), and prints `Ready` again after each. Ctrl-C quits.
+
 ## ElevenLabs agent
 
 The agent is created once by hand in the ElevenLabs dashboard; after that, only the prompt changes, through `scripts/sync_agent.py`.
