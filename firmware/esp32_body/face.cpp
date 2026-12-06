@@ -171,7 +171,7 @@ void faceConfused() { eyes.anim_confused(); }
 void faceBlink() { eyes.blink(); }
 
 void faceRotate() {
-  rotation = rotation == 0 ? 2 : 0;
+  rotation ^= 2;  // 0 <-> 2, 1 <-> 3 : même orientation, retournée de 180°
   tft.setRotation(rotation);
   Serial.printf("# rotation %d (mets TFT_ROTATION = %d dans config.h pour la garder)\n", rotation, rotation);
   if (paused) faceTestPattern();

@@ -12,14 +12,15 @@
 // Enlève les // pour activer les commandes de réglage ("1 512" = servo 1 à la position 512).
 // #define MODE_TEST
 
-// ---------- Écran TFT 1.8" ST7735, vertical 128 x 160 ----------
+// ---------- Écran TFT 1.8" ST7735, horizontal 160 x 128 (broches à droite, vu de face) ----------
 constexpr int8_t   TFT_CS  = D10;
 constexpr int8_t   TFT_DC  = D9;
 constexpr int8_t   TFT_RST = D8;
 #define TFT_TAB INITR_BLACKTAB          // couleurs fausses ou bande parasite ? INITR_GREENTAB ou INITR_REDTAB
-constexpr uint8_t  TFT_ROTATION = 0;    // 0 = vertical, 2 = vertical retourné (la commande ROT bascule)
+constexpr uint8_t  TFT_ROTATION = 1;    // 1 = horizontal, 3 = horizontal retourné (la commande ROT bascule)
+                                        // (0 / 2 = vertical : remettre alors SCREEN_W = 128, SCREEN_H = 160)
 constexpr uint32_t TFT_SPI_HZ   = 27000000;  // image qui grésille ? baisse à 16000000
-constexpr int      SCREEN_W = 128, SCREEN_H = 160;
+constexpr int      SCREEN_W = 160, SCREEN_H = 128;
 constexpr uint8_t  FPS = 30;
 
 // ---------- Couleurs des humeurs (yeux sur le TFT ET fond du LCD) ----------

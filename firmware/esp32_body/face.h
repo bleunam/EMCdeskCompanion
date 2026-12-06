@@ -11,6 +11,6 @@ bool faceLook(String dir);        // N NE E SE S SW W NW, ou C (centre)
 void faceLaugh();
 void faceConfused();
 void faceBlink();
-void faceRotate();                // bascule rotation 0 <-> 2
+void faceRotate();                // retourne l'image de 180° (rotation 0 <-> 2, 1 <-> 3)
 void faceTestPattern();           // mire : sens, couleurs, bords
 void facePrintPos();              // diagnostic de la position des yeux
