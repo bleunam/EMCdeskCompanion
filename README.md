@@ -12,7 +12,7 @@ You talk to it during the day. It turns what you say into a clean Obsidian vault
 
 ## 🎬 Demo video
 
-**▶ [Watch the 2-minute demo on YouTube](VIDEO_LINK)**
+**▶ [Watch the 2-minute demo on YouTube](https://youtu.be/qo4uN7lC4Os)**
 
 ## The problem
 
