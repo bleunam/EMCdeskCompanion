@@ -12,7 +12,8 @@ from elevenlabs.conversational_ai.conversation import Conversation, Conversation
 from brain.audio import HalfDuplexAudio
 from brain.body import Body
 from brain.config import Config
-from brain.context import build_dynamic_variables, first_message_for
+from brain.context import build_dynamic_variables, describe_trigger, first_message_for
+from brain.controller import LiveEvents
 from brain.tools import build_client_tools, make_handlers
 from brain.triggers import Trigger
 from brain.vault import Vault
@@ -168,6 +169,19 @@ class ConversationFace:
             self._talk_on = self._is_speaking
 
 
+def _call_out(face: ConversationFace) -> None:
+    face.face("angry")
+    face.move("shake")
+
+
+def _phone_event_now(conv: Conversation, vault: Vault, face: ConversationFace, event: Trigger) -> None:
+    """A phone event in the middle of a conversation: the robot reacts now, in this conversation."""
+    _call_out(face)
+    note = describe_trigger(event, vault, datetime.now())  # "Phone event: the user opened Instagram (3 times today)."
+    print(f"\n[phone] {note}", flush=True)
+    conv.send_user_message(f"{note} It happened just now, during this conversation.")
+
+
 def _print_agent(text: str) -> None:
     print(f"\nRobot: {text}", flush=True)
 
@@ -257,10 +271,13 @@ def run_conversation(
     *,
     text_mode: bool = False,
     max_seconds: int = 180,
+    live: LiveEvents | None = None,
 ) -> None:
     done = threading.Event()
     idle = IdleTimer()
     face = ConversationFace(body)
+    if trigger.kind == "app_open":  # the opening line is a call-out: the face says so from the start
+        _call_out(face)
 
     def on_speaking_change(speaking: bool) -> None:
         idle.speaking_changed(speaking, time.monotonic())
@@ -293,11 +310,15 @@ def run_conversation(
         )
         conv.start_session()
         started = True
+        if live is not None:
+            live.attach(lambda event: _phone_event_now(conv, vault, face, event))
         if text_mode:
             _text_loop(conv, done)
         else:
             _wait_voice(done, idle, max_seconds)
     finally:
+        if live is not None:
+            live.detach()
         try:
             if conv is not None:
                 conv.end_session()  # also stops the SDK's client-tools thread if start failed

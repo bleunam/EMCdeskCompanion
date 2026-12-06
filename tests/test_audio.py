@@ -124,7 +124,7 @@ def test_loud_unmuted_chunk_reports_voice():
     a._gated(_pcm(50))      # room noise
     a._gated(_pcm(1200))    # someone talking
     assert heard == [1200.0]
-    assert len(sent) == 2
+    assert sent == [b"\x00" * 8000, _pcm(1200)]
 
 
 def test_muted_chunk_never_counts_as_voice():
@@ -141,3 +141,34 @@ def test_muted_chunk_never_counts_as_voice():
 def test_voice_threshold_from_env(monkeypatch):
     monkeypatch.setenv("VOICE_RMS", "800")
     assert HalfDuplexAudio().voice_rms == 800.0
+
+
+def _gate(voice_rms=150):
+    sent = []
+    a = HalfDuplexAudio(voice_rms=voice_rms)
+    a._input_callback = sent.append
+    t = [100.0]
+    a._now = lambda: t[0]
+    return a, sent, t
+
+
+def test_room_chatter_becomes_silence():
+    a, sent, _ = _gate()
+    a._gated(_pcm(120))     # chatter across the room (recordings: 30-150)
+    assert sent == [b"\x00" * 8000]
+
+
+def test_pause_between_words_goes_through():
+    a, sent, t = _gate()
+    a._gated(_pcm(400))     # the user (recordings: 200-500)
+    t[0] += 0.5
+    a._gated(_pcm(90))      # short pause: still inside GATE_HOLD_S
+    t[0] += 0.5
+    a._gated(_pcm(90))      # pause over: silence, so the server can close the turn
+    assert sent == [_pcm(400), _pcm(90), b"\x00" * 8000]
+
+
+def test_gate_off_with_zero():
+    a, sent, _ = _gate(voice_rms=0)
+    a._gated(_pcm(20))
+    assert sent == [_pcm(20)]

@@ -376,3 +376,35 @@ def test_no_hold_message_without_voice():
     t.speaking_changed(False, now=5)
     assert t.expired(now=30)
     assert not t.held_by_voice
+
+
+# --- phone events: angry face from the first line, and mid-conversation events reach the agent ---
+
+def test_app_open_starts_with_angry_face(cfg, vault, monkeypatch):
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    body = FakeBody()
+    voice.run_conversation(cfg, vault, body, Trigger("app_open", "Instagram"), text_mode=True)
+    assert body.log[:3] == ["FACE listening", "FACE angry", "MOVE shake"]
+
+
+def test_phone_event_mid_conversation_reaches_agent(cfg, vault, monkeypatch):
+    from brain.controller import LiveEvents
+    from datetime import datetime
+    live = LiveEvents()
+    delivered = []
+
+    class StdinThatOpensInstagram(io.StringIO):
+        def __iter__(self):
+            vault.log_phone("Instagram", datetime.now())
+            delivered.append(live.deliver(Trigger("app_open", "Instagram")))
+            return iter([])
+
+    monkeypatch.setattr("sys.stdin", StdinThatOpensInstagram(""))
+    body = FakeBody()
+    voice.run_conversation(cfg, vault, body, Trigger("talk"), text_mode=True, live=live)
+    conv = FakeConversation.instances[0]
+    assert delivered == [True]
+    assert conv.sent == ["Phone event: the user opened Instagram (1 time today). "
+                         "It happened just now, during this conversation."]
+    assert "FACE angry" in body.log and "MOVE shake" in body.log
+    assert live.deliver(Trigger("app_open", "Instagram")) is False  # detached after the end

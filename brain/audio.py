@@ -10,9 +10,12 @@ callback thread. Stopping the stream there waits for that same callback: a deadl
 hears the disconnect and the user has to Ctrl+C. So a stop from the callback thread runs on a helper
 thread, and every stop first lets the queued speech play out (the goodbye isn't cut off).
 
-Voices in the room (voice test 2026-12-06): while people keep talking near the mic, the server never
-closes the user's turn, so no transcript and no reply arrive, and the silence fallback hung up on
-them. The mic callback now reports loud unmuted chunks (`on_voice`), which keeps the call open.
+Voices in the room (voice tests 2026-12-06): the server transcribes quiet chatter across the room as
+more of the user's turn, so the turn never ends, no reply comes, and the silence fallback hung up.
+In the recordings the user's voice reached about 200-500 RMS and the room 30-150. So the mic is
+gated: a chunk below `voice_rms` is sent as silence, unless a loud chunk came less than
+`GATE_HOLD_S` ago (pauses between words go through). Loud chunks are also reported (`on_voice`),
+which keeps the call open while someone talks. VOICE_RMS=0 turns the gate off.
 """
 import math
 import os
@@ -25,9 +28,10 @@ from elevenlabs.conversational_ai.default_audio_interface import DefaultAudioInt
 
 POLL_S = 0.1
 DRAIN_MAX_S = 8.0  # longest we wait for queued speech to finish before stopping
-# Mic level (RMS of 16-bit samples) that counts as someone talking. Room noise is well below,
-# speech near the laptop well above. Tune with VOICE_RMS in .env; the hold message prints the level.
-VOICE_RMS = 300.0
+# Mic level (RMS of 16-bit samples) that counts as the user talking: below it the mic sends silence.
+# Tune with VOICE_RMS in .env (the hold message prints the level); 0 turns the gate off.
+VOICE_RMS = 150.0
+GATE_HOLD_S = 0.75  # after a loud chunk, keep the gate open this long (pauses between words)
 _NEVER = float("-inf")  # no audio played yet: never muted
 
 
@@ -76,6 +80,8 @@ class HalfDuplexAudio(DefaultAudioInterface):
         self._on_speaking_change = on_speaking_change
         self._on_voice = on_voice
         self.voice_rms = voice_rms if voice_rms is not None else float(os.environ.get("VOICE_RMS", VOICE_RMS))
+        self._gate_open_until = float("-inf")
+        self._now = time.monotonic
         self._clock = clock or MuteClock()
         self._speaking = False
         self._watch_stop = threading.Event()
@@ -95,15 +101,20 @@ class HalfDuplexAudio(DefaultAudioInterface):
         self._watcher.start()
 
     def _gated(self, chunk: bytes) -> None:
-        if self._clock.muted(time.monotonic()):
+        now = self._now()
+        if self._clock.muted(now):
             chunk = b"\x00" * len(chunk)
-        elif self._on_voice is not None:
+        elif self.voice_rms > 0:
             level = rms(chunk)
             if level >= self.voice_rms:
-                try:
-                    self._on_voice(level)
-                except Exception as exc:
-                    print(f"[audio] voice callback failed: {exc}")
+                self._gate_open_until = now + GATE_HOLD_S
+                if self._on_voice is not None:
+                    try:
+                        self._on_voice(level)
+                    except Exception as exc:
+                        print(f"[audio] voice callback failed: {exc}")
+            elif now >= self._gate_open_until:
+                chunk = b"\x00" * len(chunk)  # room noise, not the user
         self._in_mic_callback.active = True
         try:
             if self._input_callback is not None:
