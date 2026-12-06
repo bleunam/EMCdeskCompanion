@@ -107,45 +107,40 @@ bool faceSet(String mood) {
   mood.toLowerCase();
   if (mood == "neutral") {
     resetEyes();
-    canvas.fg = tft.color565(0, 220, 255);    // cyan
   } else if (mood == "happy") {
     resetEyes();
     eyes.setMood(HAPPY);
-    canvas.fg = tft.color565(255, 210, 0);    // jaune
   } else if (mood == "angry") {
     resetEyes();
     eyes.setMood(ANGRY);
     wander = false;
-    canvas.fg = tft.color565(255, 40, 30);    // rouge
   } else if (mood == "sad") {
     resetEyes();
     eyes.setMood(TIRED);                      // paupières tombantes
     wander = false;
     eyes.setPosition(S);                      // regard vers le bas
-    canvas.fg = tft.color565(60, 110, 255);   // bleu
   } else if (mood == "tired") {
     resetEyes();
     eyes.setMood(TIRED);
     eyes.setHeight(EYE_H - 16, EYE_H - 16);
     wanderEveryMs = 4000;
-    canvas.fg = tft.color565(0, 120, 150);    // bleu-vert sombre
   } else if (mood == "listening") {
     resetEyes();
     eyes.setHeight(EYE_H + 10, EYE_H + 10);   // grands yeux attentifs
     eyes.setCuriosity(ON);
-    canvas.fg = tft.color565(0, 255, 180);    // vert d'eau
   } else if (mood == "thinking") {
     resetEyes();
     wander = false;
     eyes.setPosition(NE);                     // regarde en haut à droite
-    canvas.fg = tft.color565(180, 120, 255);  // violet
   } else if (mood == "talking") {
     resetEyes();
     talking = true;                           // petits sautillements, voir faceUpdate()
-    canvas.fg = tft.color565(0, 220, 255);
   } else {
     return false;
   }
+  // Couleur des yeux : table COULEURS de config.h (la même que le fond du LCD).
+  const CouleurHumeur& c = couleurHumeur(mood);
+  canvas.fg = tft.color565(c.r, c.g, c.b);
   return true;
 }
 

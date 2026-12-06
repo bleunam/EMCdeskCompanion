@@ -22,9 +22,42 @@ constexpr uint32_t TFT_SPI_HZ   = 27000000;  // image qui grésille ? baisse à 
 constexpr int      SCREEN_W = 128, SCREEN_H = 160;
 constexpr uint8_t  FPS = 30;
 
+// ---------- Couleurs des humeurs (yeux sur le TFT ET fond du LCD) ----------
+struct CouleurHumeur {
+  const char* humeur;
+  uint8_t r, g, b;
+};
+constexpr CouleurHumeur COULEURS[] = {
+  {"neutral",   0,   220, 255},  // cyan (première ligne = couleur par défaut)
+  {"happy",     255, 210, 0},    // jaune
+  {"angry",     255, 40,  30},   // rouge
+  {"sad",       60,  110, 255},  // bleu
+  {"tired",     0,   120, 150},  // bleu-vert sombre
+  {"listening", 0,   255, 180},  // vert d'eau
+  {"thinking",  180, 120, 255},  // violet
+  {"talking",   0,   220, 255},  // cyan
+};
+inline const CouleurHumeur& couleurHumeur(const String& humeur) {
+  for (const CouleurHumeur& c : COULEURS)
+    if (humeur.equalsIgnoreCase(c.humeur)) return c;
+  return COULEURS[0];
+}
+
 // Taille des yeux (pixels)
 constexpr uint8_t EYE_W = 46, EYE_H = 56, EYE_R = 12;
 constexpr int     EYE_GAP = 14;
+
+// ---------- LCD 1602 RGB DFRobot (la bouche), I2C : SDA = A4, SCL = A5, VCC = 3V3 ----------
+constexpr uint8_t  LCD_RGB_ADDR    = 0x60;   // celle qui a marché dans tests/lcd_test (sinon 0x2D ou 0x6B)
+constexpr uint16_t LCD_FONDU_MS    = 400;    // fondu de la couleur du fond entre deux humeurs
+constexpr uint16_t LCD_TRANSITION_MS = 120;  // bouche "fermée" entre deux humeurs
+constexpr uint16_t LCD_PAROLE_MIN_MS = 110;  // parole : durée d'une forme de bouche, au hasard
+constexpr uint16_t LCD_PAROLE_MAX_MS = 220;  //          entre MIN et MAX
+constexpr uint16_t LCD_MESSAGE_MS  = 4000;   // durée d'un SAY sans durée précisée
+// Textes : 16 caractères par ligne, sans accents (le LCD ne les a pas).
+#define MESSAGE_DEMARRAGE_1 "Salut !"
+#define MESSAGE_DEMARRAGE_2 "Je me reveille.."
+#define MESSAGE_BOUTON      "Je t'ecoute..."
 
 // ---------- Bouton (pattes 1 et 4, en diagonale) ----------
 constexpr int8_t   BTN_PIN     = D2;  // entrée avec pull-up
