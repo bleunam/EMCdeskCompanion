@@ -174,7 +174,29 @@ def test_robot_reprompt_does_not_reset_idle():
     t.speaking_changed(False, now=5)
     t.speaking_changed(True, now=12)   # "You there?"
     t.speaking_changed(False, now=14)
-    assert t.expired(now=26)
+    assert t.expired(now=27)            # 22 s since the reply, 13 s since the re-prompt
+
+
+def test_reprompt_leaves_time_to_answer_its_last_line():
+    t = voice.IdleTimer(idle_s=20, after_line_s=12)
+    t.speaking_changed(True, now=0)
+    t.speaking_changed(False, now=5)
+    t.speaking_changed(True, now=16)   # "Please make sure you are well away..."
+    t.speaking_changed(False, now=18)
+    assert not t.expired(now=26)        # only 8 s after its last line
+    assert not t.expired(now=30)
+    assert t.expired(now=31)
+
+
+def test_endless_reprompts_still_end():
+    t = voice.IdleTimer(idle_s=20, after_line_s=12, max_quiet_s=45)
+    t.speaking_changed(True, now=0)
+    t.speaking_changed(False, now=5)
+    for start in (15, 27, 39):         # re-prompts every 12 s
+        t.speaking_changed(True, now=start)
+        t.speaking_changed(False, now=start + 2)
+    assert not t.expired(now=49)
+    assert t.expired(now=51)            # 46 s without the user saying anything
 
 
 def test_user_speech_restarts_idle_after_next_reply():
