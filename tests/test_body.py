@@ -110,3 +110,32 @@ def test_talk_lines_on_fake_and_serial_body():
     body = SerialBody("COM9", serial_factory=lambda *a, **k: port)
     body.talk(True)
     assert port.written == [b"TALK 1\n"]
+
+
+def test_check_ok_when_board_answers_ready():
+    ser = FakeSerial(lines=[b"# MODE_TEST\r\n", b"READY\r\n"])
+    body = SerialBody("/dev/x", serial_factory=lambda *a, **k: ser)
+    assert body.check(timeout_s=0.5) is None
+    assert ser.written == [b"PING\n"]
+
+
+def test_check_reports_another_sketch():
+    ser = FakeSerial(lines=[b"Format : ID POSITION   (ex : 1 512)\r\n"])
+    body = SerialBody("/dev/x", serial_factory=lambda *a, **k: ser)
+    problem = body.check(timeout_s=0.1)
+    assert "another sketch" in problem and "Format : ID POSITION" in problem
+
+
+def test_check_reports_silence():
+    body = SerialBody("/dev/x", serial_factory=lambda *a, **k: FakeSerial())
+    assert "no answer" in body.check(timeout_s=0.1)
+
+
+def test_make_body_warns_about_wrong_firmware(monkeypatch, capsys):
+    import brain.body as body_mod
+    ser = FakeSerial(lines=[b"ID = 1 ou 2\r\n"])
+    real = body_mod.SerialBody
+    monkeypatch.setattr(body_mod, "SerialBody", lambda port: real(port, serial_factory=lambda *a, **k: ser))
+    body = make_body("/dev/x")
+    assert isinstance(body, real)
+    assert "WARNING /dev/x" in capsys.readouterr().out
