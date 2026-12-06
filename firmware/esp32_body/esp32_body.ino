@@ -14,16 +14,21 @@
 //   MIRE                            image de test (FACE ... pour revenir aux yeux)
 //   POS                             position des yeux (diagnostic)
 //   PING                            répond READY
+//   SAY <texte>                     message sur le LCD pendant 4 s ("|" = ligne suivante)
+//   MOUTH <nom>                     forme de bouche seule : neutre content pascontent rire
+//                                   surpris sceptique fache gene endormi
 //   HELP
 // Avec MODE_TEST (config.h) :
 //   <id> <position>                 ex : "1 512" -> servo 1 à 512 (0..1023, sans les limites)
 //
 // Arduino IDE : carte "Arduino Nano ESP32", Outils > Pin Numbering > "By GPIO number (legacy)".
-// Bibliothèques : "FluxGarage RoboEyes", "Adafruit ST7735 and ST7789 Library", "Adafruit GFX Library".
+// Bibliothèques : "FluxGarage RoboEyes", "Adafruit ST7735 and ST7789 Library", "Adafruit GFX Library",
+//                 "DFRobot_RGBLCD1602".
 
 #include "config.h"
 #include "face.h"
 #include "ears.h"
+#include "mouth.h"
 
 String ligne;
 bool btnDernier = HIGH, btnStable = HIGH;
@@ -34,6 +39,7 @@ void printHelp() {
   Serial.println(F("# MOVE <wave|nod|shake|flex|rest>"));
   Serial.println(F("# TALK <1|0>"));
   Serial.println(F("# LOOK <N|NE|E|SE|S|SW|W|NW|C> | LAUGH | CONFUSED | BLINK | ROT | MIRE | POS | PING"));
+  Serial.println(F("# SAY <texte> (| = ligne suivante) | MOUTH <neutre|content|pascontent|rire|surpris|sceptique|fache|gene|endormi>"));
 #ifdef MODE_TEST
   Serial.println(F("# MODE_TEST : <id> <position>   ex : 1 512"));
 #endif
@@ -50,9 +56,12 @@ void traiterLigne(String s) {
 
   if (cmd == "FACE") {
     if (!faceSet(arg)) faceSet("neutral");  // humeur inconnue -> neutral
+    mouthMood(arg);                         // bouche + couleur du LCD (inconnue -> neutre)
     if (!arg.equalsIgnoreCase("sad")) earsCenter();  // oreilles baissées par REST -> remontent
   } else if (cmd == "TALK") {
-    faceTalk(arg == "1" || arg.equalsIgnoreCase("on"));
+    bool on = arg == "1" || arg.equalsIgnoreCase("on");
+    faceTalk(on);
+    mouthTalk(on);
   } else if (cmd == "MOVE") {
     earsPlay(arg);                          // geste inconnu -> ignoré
   } else if (cmd == "LOOK") {
@@ -70,6 +79,10 @@ void traiterLigne(String s) {
     Serial.println(F("# mire affichee. Tape FACE neutral pour revenir aux yeux."));
   } else if (cmd == "POS") {
     facePrintPos();
+  } else if (cmd == "SAY") {
+    mouthSay(arg);
+  } else if (cmd == "MOUTH") {
+    if (!mouthShape(arg)) Serial.println(F("# bouche : neutre content pascontent rire surpris sceptique fache gene endormi"));
   } else if (cmd == "PING") {
     Serial.println("READY");
   } else if (cmd == "HELP") {
@@ -91,7 +104,7 @@ void lireSerie() {
     if (c == '\n' || c == '\r') {
       if (ligne.length()) traiterLigne(ligne);
       ligne = "";
-    } else if (ligne.length() < 64) {
+    } else if (ligne.length() < 80) {
       ligne += c;
     }
   }
@@ -105,7 +118,10 @@ void lireBouton() {
   }
   if (millis() - btnChangement >= DEBOUNCE_MS && v != btnStable) {
     btnStable = v;
-    if (btnStable == LOW) Serial.println("BTN");  // appuyé (pull-up -> LOW)
+    if (btnStable == LOW) {                       // appuyé (pull-up -> LOW)
+      Serial.println("BTN");
+      mouthSay(MESSAGE_BOUTON, 2000);
+    }
   }
 }
 
@@ -116,6 +132,7 @@ void setup() {
   digitalWrite(BTN_GND, LOW);
   pinMode(BTN_PIN, INPUT_PULLUP);
 
+  mouthBegin();  // en premier : "Salut !" pendant que le reste démarre
   faceBegin();
   earsBegin();
 
@@ -130,4 +147,5 @@ void loop() {
   lireBouton();
   earsUpdate();
   faceUpdate();
+  mouthUpdate();
 }
