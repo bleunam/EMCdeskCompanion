@@ -24,7 +24,7 @@ USB série, 115200 bauds, une commande par ligne.
 
 | PC → ESP32 | Valeurs |
 |---|---|
-| `FACE <mood>` | `neutral` `happy` `angry` `sad` `tired` `listening` `thinking` `talking` (inconnu → `neutral`) |
+| `FACE <mood>` | `neutral` `happy` `angry` `sad` `tired` `listening` `thinking` `talking` (inconnu → `neutral`). `sad` baisse aussi les oreilles vers l'avant, les autres les remontent |
 | `MOVE <gesture>` | `wave` `nod` `shake` `flex` `rest` (inconnu → ignoré) |
 | `TALK <1\|0>` | le robot parle / se tait : les yeux sautillent et la bouche s'anime par-dessus l'humeur, sans la changer. Tout `FACE` remet à 0 (sauf `FACE talking`) |
 | `SAY <texte>` | *(prêt côté ESP32, pas encore envoyé par le brain)* message sur le LCD pendant 4 s, puis retour à la bouche |
@@ -97,7 +97,7 @@ Les gestes sont écrits en % dans `ears.cpp` : 100 = HAUT, 0 = CENTRE, -100 = BA
 | `shake` | les oreilles alternent | `angry` |
 | `wave` | l'oreille gauche s'agite seule | — |
 | `flex` | dressées 1,5 s puis retour | — |
-| `rest` | baissées, restent en bas jusqu'au prochain `FACE` autre que `sad` | `sad` |
+| `rest` | les deux oreilles tombent doucement vers l'avant (≈ 0,75 s) et restent en bas jusqu'au prochain `FACE` autre que `sad` | `sad` (et `FACE sad` tout seul, même sans `MOVE rest`) |
 
 **Pas d'envoi** : toutes les `PAS_MS` (20 ms), une oreille avance d'au plus `PAS` (10) unités vers sa cible. Aucun grand saut n'est envoyé d'un coup : vitesse max d'environ 500 unités/s, soit environ 150°/s. Plus lent : baisser `PAS`.
 
@@ -107,6 +107,8 @@ Les gestes sont écrits en % dans `ears.cpp` : 100 = HAUT, 0 = CENTRE, -100 = BA
 2. Taper `1 512`, puis `1 480`, `1 450`… jusqu'à ce que l'oreille gauche soit levée au max sans forcer sur le boîtier : c'est `GAUCHE_HAUT`.
 3. Faire pareil dans l'autre sens pour `GAUCHE_BAS`, puis avec `2 ...` pour l'oreille droite.
 4. Reporter les valeurs dans `config.h`, remettre les `//` devant `MODE_TEST`, téléverser.
+
+**BAS = oreille baissée vers l'avant** (c'est là que vont les oreilles quand le robot est triste). Si elles tombent vers l'arrière, échanger les valeurs HAUT et BAS de cette oreille dans `config.h`.
 
 ## Câblage
 

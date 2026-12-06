@@ -17,7 +17,9 @@ const Etape NOD[]   = {{60, 60, 250}, {0, 0, 250}, {60, 60, 250}, {0, 0, 300}}; 
 const Etape SHAKE[] = {{60, -60, 250}, {-60, 60, 300}, {60, -60, 300}, {-60, 60, 300}, {0, 0, 300}};  // alternent
 const Etape WAVE[]  = {{80, 0, 200}, {-20, 0, 200}, {80, 0, 200}, {-20, 0, 200}, {0, 0, 250}};      // gauche seule
 const Etape FLEX[]  = {{100, 100, 1500}, {0, 0, 400}};                                    // dressées puis retour
-const Etape REST[]  = {{-70, -70, 600}};                                                  // baissées, restent en bas
+// Triste : les deux oreilles tombent doucement vers l'avant (BAS = vers l'avant, voir firmware/README.md)
+// et restent en bas jusqu'au prochain FACE autre que sad.
+const Etape REST[]  = {{-25, -25, 150}, {-50, -50, 150}, {-75, -75, 150}, {-100, -100, 300}};
 
 struct Geste {
   const char* nom;
@@ -77,10 +79,18 @@ void earsBegin() {
   }
 }
 
+// Les oreilles sont-elles déjà tout en bas (fin de REST) ?
+static bool dejaEnBas() {
+  const Etape& fin = REST[sizeof(REST) / sizeof(REST[0]) - 1];
+  return cible[0] == pourcentVersPosition(0, fin.gauche) && cible[1] == pourcentVersPosition(1, fin.droite);
+}
+
 bool earsPlay(String gesture) {
   gesture.toLowerCase();
   for (const Geste& g : GESTES) {
     if (gesture == g.nom) {
+      // FACE sad puis MOVE rest (le brain envoie les deux) : ne pas remonter pour retomber.
+      if (g.etapes == REST && (etapes == REST || (!etapes && dejaEnBas()))) return true;
       etapes = g.etapes;
       nombreEtapes = g.nombre;
       etapeSuivante = 0;
@@ -92,8 +102,9 @@ bool earsPlay(String gesture) {
 }
 
 // Après REST les oreilles restent en bas : le prochain FACE (sauf sad) les remonte.
-// Un geste en cours n'est pas coupé (il finit déjà au centre, sauf REST).
+// Un geste en cours n'est pas coupé (il finit déjà au centre), sauf REST qui est arrêté.
 void earsCenter() {
+  if (etapes == REST) etapes = nullptr;
   if (etapes) return;
   for (int c = 0; c < 2; c++) cible[c] = CENTRE[c];
 }
