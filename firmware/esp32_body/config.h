@@ -55,9 +55,9 @@ constexpr uint16_t LCD_PAROLE_MIN_MS = 110;  // parole : durée d'une forme de b
 constexpr uint16_t LCD_PAROLE_MAX_MS = 220;  //          entre MIN et MAX
 constexpr uint16_t LCD_MESSAGE_MS  = 4000;   // durée d'un SAY sans durée précisée
 // Textes : 16 caractères par ligne, sans accents (le LCD ne les a pas).
-#define MESSAGE_DEMARRAGE_1 "Salut !"
-#define MESSAGE_DEMARRAGE_2 "Je me reveille.."
-#define MESSAGE_BOUTON      "Je t'ecoute..."
+#define MESSAGE_DEMARRAGE_1 "Hi there!"
+#define MESSAGE_DEMARRAGE_2 "Waking up..."
+#define MESSAGE_BOUTON      "I'm listening"
 
 // ---------- Bouton (pattes 1 et 4, en diagonale) ----------
 constexpr int8_t   BTN_PIN     = D2;  // entrée avec pull-up

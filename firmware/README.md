@@ -58,8 +58,8 @@ Ce que fait la bouche :
 - **Transition** : en changeant d'humeur, la bouche se ferme 0,12 s avant d'afficher la nouvelle.
 - **Fondu** : le fond passe doucement d'une couleur à l'autre en 0,4 s.
 - **Parole** (`TALK 1` ou `FACE talking`) : la bouche alterne au hasard entre la bouche de l'humeur et 3 ouvertures (petite, moyenne, grande), toutes les 0,11 à 0,22 s. En colère, il parle donc avec sa bouche fâchée.
-- **Démarrage** : « Salut ! / Je me reveille.. » pendant 2,5 s.
-- **Bouton** : « Je t'ecoute... » pendant 2 s (en plus du `BTN` envoyé au brain).
+- **Démarrage** : « Hi there! / Waking up... » pendant 2,5 s.
+- **Bouton** : « I'm listening » pendant 2 s (en plus du `BTN` envoyé au brain).
 
 Commandes pour tester :
 
