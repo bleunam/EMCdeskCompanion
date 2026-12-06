@@ -63,7 +63,7 @@ def fake_sdk(monkeypatch):
     FakeConversation.end_by_agent_after_s = None
     monkeypatch.setattr(voice, "Conversation", FakeConversation)
     monkeypatch.setattr(voice, "ElevenLabs", lambda api_key: object())
-    monkeypatch.setattr(voice, "HalfDuplexAudio", lambda on_speaking_change=None: ("audio", on_speaking_change))
+    monkeypatch.setattr(voice, "HalfDuplexAudio", lambda on_speaking_change=None, on_voice=None: ("audio", on_speaking_change))
 
 
 @pytest.fixture
@@ -338,3 +338,41 @@ def test_user_answer_cancels_goodbye():
     t.speaking_changed(False, now=2)
     t.user_spoke(now=3)               # "wait, one more thing"
     assert not t.expired(now=10)
+
+
+# --- people talking near the mic: the server can't close the turn, so don't hang up on them ---
+
+def test_voice_in_the_room_holds_the_call_open():
+    t = voice.IdleTimer(idle_s=20)
+    t.speaking_changed(True, now=0)
+    t.speaking_changed(False, now=5)
+    for s in range(6, 40):
+        t.voice_heard(now=s, level=900)      # long side conversation, no transcript yet
+    assert not t.expired(now=41)
+    assert t.held_by_voice and t.last_voice_level == 900
+    assert t.expired(now=39 + voice.VOICE_HOLD_S + 0.1)  # they stopped and no reply came
+
+
+def test_voice_also_holds_past_max_quiet():
+    t = voice.IdleTimer(idle_s=20, max_quiet_s=45)
+    t.speaking_changed(True, now=0)
+    t.speaking_changed(False, now=5)
+    t.voice_heard(now=59)
+    assert not t.expired(now=60)
+
+
+def test_voice_does_not_block_a_goodbye():
+    t = voice.IdleTimer(idle_s=20)
+    t.speaking_changed(True, now=0)
+    t.goodbye_heard(now=0.5)
+    t.speaking_changed(False, now=2)
+    t.voice_heard(now=4)                     # the room keeps chatting after the goodbye
+    assert t.expired(now=4.5)
+
+
+def test_no_hold_message_without_voice():
+    t = voice.IdleTimer(idle_s=20)
+    t.speaking_changed(True, now=0)
+    t.speaking_changed(False, now=5)
+    assert t.expired(now=30)
+    assert not t.held_by_voice
