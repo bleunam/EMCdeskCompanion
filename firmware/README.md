@@ -1,163 +1,149 @@
-# Firmware ESP32 : le corps du robot
+# ESP32 firmware: the robot's body
 
-Le PC fait tout le calcul (voix, IA, vault). L'Arduino Nano ESP32 reçoit des ordres courts par USB, dessine les yeux sur l'écran TFT (horizontal, broches à droite vu de face), la bouche sur le LCD 1602 RGB, bouge les 2 oreilles (servos SCS0009 via la carte Waveshare) et signale le bouton.
+The laptop does all the heavy work (voice, AI, Obsidian vault). The Arduino Nano ESP32 receives short commands over USB, draws the eyes on the TFT screen, the mouth on the 1602 RGB LCD, moves the two ears (SCS0009 serial servos through a Waveshare driver board) and reports button presses.
 
 ```
 firmware/
-  esp32_body/          le programme final (ouvrir esp32_body.ino : chaque fichier = un onglet)
-    esp32_body.ino     chef d'orchestre : setup, loop, commandes du PC, bouton
-    config.h           TOUS les réglages : broches, couleurs des humeurs, écran, LCD, oreilles, MODE_TEST
-    face.cpp/.h        l'écran (repris de tests/face_test, bibliothèque RoboEyes)
-    ears.cpp/.h        les oreilles : gestes en %, pas d'envoi limité
-    mouth.cpp/.h       la bouche sur le LCD (repris de tests/lcd_test) : formes, parole, messages
+  esp32_body/          the final program (open esp32_body.ino: each file is a tab)
+    esp32_body.ino     main loop: setup, commands from the PC, button
+    config.h           ALL settings: pins, mood colours, screen, LCD, ears, MODE_TEST
+    face.cpp/.h        the eyes on the TFT (FluxGarage RoboEyes library)
+    ears.cpp/.h        the ears: gestures in %, rate-limited steps
+    mouth.cpp/.h       the mouth on the LCD: shapes, talking animation, messages
   tests/
-    face_test/         test de l'écran seul
-    lcd_test/          test du LCD seul (les bouches, défilement, parole)
-    servo_test/        test des servos seuls ("1 512") + changementIDservo
+    face_test/         screen only
+    lcd_test/          LCD only (mouths, scrolling, talking)
+    servo_test/        servos only ("1 512") + changementIDservo (sets a servo's ID)
   tools/
-    body_console.py    tester le robot depuis le PC, sans le brain
+    body_console.py    drive the robot from the PC without the brain
 ```
 
-## Protocole (contrat avec le brain, `brain/body.py` sur `main`)
+## Hardware
 
-USB série, 115200 bauds, une commande par ligne.
-
-| PC → ESP32 | Valeurs |
+| Part | Role |
 |---|---|
-| `FACE <mood>` | `neutral` `happy` `angry` `sad` `tired` `listening` `thinking` `talking` (inconnu → `neutral`). `sad` baisse aussi les oreilles vers l'avant, les autres les remontent |
-| `MOVE <gesture>` | `wave` `nod` `shake` `flex` `rest` (inconnu → ignoré) |
-| `TALK <1\|0>` | le robot parle / se tait : les yeux sautillent et la bouche s'anime par-dessus l'humeur, sans la changer. Tout `FACE` remet à 0 (sauf `FACE talking`) |
-| `SAY <texte>` | *(prêt côté ESP32, pas encore envoyé par le brain)* message sur le LCD pendant 4 s, puis retour à la bouche |
+| Arduino Nano ESP32 (on a Nano Connector Carrier, switch on 3V3) | the body's controller, USB serial to the laptop |
+| 1.8" TFT ST7735 (128 × 160, landscape) | animated eyes |
+| DFRobot 1602 RGB LCD (I2C) | mouth, with a mood-coloured backlight |
+| 2 × Feetech SCS0009 serial servos + Waveshare Bus Servo Adapter (A) | the two ears |
+| Push button | "talk" button |
+| 4 × AA batteries (4.8–6 V) + switch | servo power |
 
-| ESP32 → PC | Quand |
-|---|---|
-| `READY` | au démarrage (et en réponse à `PING`) |
-| `BTN` | appui sur le bouton |
-| `# ...` | infos pour les humains ; le brain les ignore |
+## Wiring
 
-Commandes en plus (le brain ne les utilise pas) : `LOOK <N|NE|E|SE|S|SW|W|NW|C>`, `LAUGH`, `CONFUSED`, `BLINK`, `ROT` (image retournée de 180°), `MIRE` (image de test), `POS`, `MOUTH <nom>` (voir La bouche), `PING`, `HELP`.
+```mermaid
+flowchart LR
+    PC["Laptop<br/>(brain)"] -- "USB-C: power + commands" --> ESP["Arduino Nano ESP32"]
+    ESP -- "SPI: D13 SCK, D11 COPI,<br/>D10 CS, D9 DC, D8 RES, 3V3, GND" --> TFT["1.8&quot; TFT<br/>eyes"]
+    ESP -- "I2C: A4 SDA, A5 SCL, 3V3, GND" --> LCD["1602 RGB LCD<br/>mouth"]
+    ESP -- "D2 input, D3 driven LOW" --> BTN["Push button"]
+    ESP -- "UART: D1 TX, D0 RX, GND" --> WS["Waveshare servo<br/>driver (jumpers on A)"]
+    BAT["4 × AA (4.8–6 V)"] -- "switch → DC+ / DC−" --> WS
+    WS -- "servo bus" --> S1["SCS0009 ID 1<br/>left ear"]
+    S1 -- "daisy chain" --> S2["SCS0009 ID 2<br/>right ear"]
+```
 
-Avec `MODE_TEST` activé dans `config.h` : `<id> <position>`, par exemple `1 512`. La position va de 0 à 1023 **sans** les limites HAUT/BAS, pour pouvoir les chercher.
-
-## La bouche (LCD 1602 RGB)
-
-Les yeux sont sur le TFT, la bouche est sur le LCD. Elle suit toute seule le `FACE` envoyé par le brain : rien à changer côté brain.
-
-| `FACE` | Bouche | Fond du LCD (= couleur des yeux) |
+| Nano ESP32 | To | Note |
 |---|---|---|
-| `neutral` | neutre (trait) | cyan |
-| `happy` | content (sourire) | jaune |
-| `angry` | fâché (dents) | rouge |
-| `sad` | pas content | bleu |
-| `tired` | endormi (zZz) | bleu-vert sombre |
-| `listening` | surpris (bouche ronde) | vert d'eau |
-| `thinking` | sceptique (en coin) | violet |
-| `talking` | neutre + parole | cyan |
-
-Ce que fait la bouche :
-- **Transition** : en changeant d'humeur, la bouche se ferme 0,12 s avant d'afficher la nouvelle.
-- **Fondu** : le fond passe doucement d'une couleur à l'autre en 0,4 s.
-- **Parole** (`TALK 1` ou `FACE talking`) : la bouche alterne au hasard entre la bouche de l'humeur et 3 ouvertures (petite, moyenne, grande), toutes les 0,11 à 0,22 s. En colère, il parle donc avec sa bouche fâchée.
-- **Démarrage** : « Hi there! / Waking up... » pendant 2,5 s.
-- **Bouton** : « I'm listening » pendant 2 s (en plus du `BTN` envoyé au brain).
-
-Commandes pour tester :
-
-| Commande | Effet |
-|---|---|
-| `MOUTH <nom>` | une bouche seule, sans changer la couleur : `neutre` `content` `pascontent` `rire` `surpris` `sceptique` `fache` `gene` `endormi` (`rire` et `gene` n'ont pas d'humeur : seulement par `MOUTH`) |
-| `SAY <texte>` | texte pendant 4 s. Coupé tout seul en 2 lignes de 16 caractères, ou là où on met `\|` : `SAY TikTok x4 !\|Pose ce tel` |
-| `TALK 1` / `TALK 0` | la bouche (et les yeux) parlent / s'arrêtent |
-
-Le LCD n'a pas d'accents : `SAY` les enlève (é → e, ç → c).
-
-Pour changer les dessins, il suffit de modifier les tableaux `FORMES` et `PAROLE` dans `mouth.cpp` : 2 lignes de 16 caractères, avec `#` (case pleine), `_` (moitié basse), `-` (moitié haute) et `o` (trait en haut + trait en bas). Les messages, les durées et l'adresse du LCD sont dans `config.h`. Les couleurs des humeurs (tableau `COULEURS`) servent aux yeux **et** au LCD.
-
-### Idées pour le brain (côté coéquipier)
-
-`SAY` est prêt mais le brain ne l'envoie pas encore. Pour l'utiliser, il suffirait d'ajouter dans `brain/body.py` une méthode `say(text)` qui envoie `SAY <texte>`. Exemples : `SAY TikTok x4 !|Serieux ?` sur un événement téléphone, `SAY 3 promesses|aujourd'hui` au briefing du matin.
-
-## Les oreilles
-
-Dans `config.h`, chaque oreille a 3 positions brutes (0..1023) :
-
-| | Gauche (ID 1) | Droite (ID 2) |
-|---|---|---|
-| CENTRE (repos) | 512 | 512 |
-| HAUT (levée au max) | 400 | 620 |
-| BAS (baissée au max) | 620 | 400 |
-
-Ces valeurs sont des **suppositions** (droite montée en miroir) : à vérifier sur le robot. Les gestes ne sortent jamais de HAUT/BAS.
-
-Les gestes sont écrits en % dans `ears.cpp` : 100 = HAUT, 0 = CENTRE, -100 = BAS. Si on change HAUT/BAS, les gestes suivent tout seuls.
-
-| Geste | Mouvement | Déclenché par `set_mood` |
-|---|---|---|
-| `nod` | les deux oreilles battent ensemble | `happy` |
-| `shake` | les oreilles alternent | `angry` |
-| `wave` | l'oreille gauche s'agite seule | — |
-| `flex` | dressées 1,5 s puis retour | — |
-| `rest` | les deux oreilles tombent doucement vers l'avant (≈ 0,75 s) et restent en bas jusqu'au prochain `FACE` autre que `sad` | `sad` (et `FACE sad` tout seul, même sans `MOVE rest`) |
-
-**Pas d'envoi** : toutes les `PAS_MS` (20 ms), une oreille avance d'au plus `PAS` (10) unités vers sa cible. Aucun grand saut n'est envoyé d'un coup : vitesse max d'environ 500 unités/s, soit environ 150°/s. Plus lent : baisser `PAS`.
-
-### Trouver HAUT et BAS
-
-1. Dans `config.h`, enlever les `//` devant `#define MODE_TEST`, puis téléverser.
-2. Taper `1 512`, puis `1 480`, `1 450`… jusqu'à ce que l'oreille gauche soit levée au max sans forcer sur le boîtier : c'est `GAUCHE_HAUT`.
-3. Faire pareil dans l'autre sens pour `GAUCHE_BAS`, puis avec `2 ...` pour l'oreille droite.
-4. Reporter les valeurs dans `config.h`, remettre les `//` devant `MODE_TEST`, téléverser.
-
-**BAS = oreille baissée vers l'avant** (c'est là que vont les oreilles quand le robot est triste). Si elles tombent vers l'arrière, échanger les valeurs HAUT et BAS de cette oreille dans `config.h`.
-
-## Câblage
-
-| Nano ESP32 | Vers | Note |
-|---|---|---|
-| 3V3 | TFT VCC | **pas** VBUS ni VIN |
+| 3V3 | TFT VCC | **not** VBUS or VIN |
 | GND | TFT GND | |
 | D13 (SCK) | TFT SCL | |
 | D11 (COPI) | TFT SDA | |
 | D10 | TFT CS | |
 | D9 | TFT DC | |
 | D8 | TFT RES | |
-| D2 | Bouton patte 1 | `INPUT_PULLUP` |
-| D3 | Bouton patte 4 (diagonale) | sortie LOW = masse du bouton |
-| D1 (TX) | Waveshare TX (UART) | testé : marche sans inverser |
+| D2 | Button pin 1 | `INPUT_PULLUP` |
+| D3 | Button pin 4 (diagonal) | output LOW = button ground |
+| D1 (TX) | Waveshare TX (UART) | |
 | D0 (RX) | Waveshare RX (UART) | |
-| GND (2e broche) | Waveshare GND (UART) | masse commune obligatoire |
-| A4 (SDA) | LCD SDA | I2C, adresse RGB `0x2D` (texte : `0x3E`, géré par la bibliothèque) |
+| GND (2nd pin) | Waveshare GND (UART) | common ground required |
+| A4 (SDA) | LCD SDA | I2C, RGB address `0x2D` (text `0x3E`, handled by the library) |
 | A5 (SCL) | LCD SCL | |
 | 3V3 | LCD VCC | |
 | GND | LCD GND | |
 
-Alimentation des servos : 4 piles AA (4,8–6 V) → interrupteur → bornier vert DC+/DC− de la Waveshare. **Jamais 9 ou 12 V.** Cavaliers jaunes sur A.
+Power: two separate circuits. The laptop powers the ESP32 over USB; 4 AA batteries (4.8–6 V) go through a switch to the Waveshare board's green DC+/DC− terminal and power the servos. **Never 9 or 12 V** on that terminal. Power on: USB first, then batteries; power off: batteries first, then USB.
 
-Ordre : allumer = USB puis piles ; éteindre = piles puis USB.
+## Protocol (contract with the brain, `brain/body.py`)
 
-## Installer et flasher (Arduino IDE)
+USB serial, 115200 baud, one command per line.
 
-1. **Carte** : Arduino Nano ESP32.
-2. **Outils → Pin Numbering → By GPIO number (legacy)**. Sinon la compilation s'arrête avec un message qui le rappelle.
-3. **Bibliothèques** : *FluxGarage RoboEyes*, *Adafruit ST7735 and ST7789 Library* (avec *Adafruit GFX* et *Adafruit BusIO*), *DFRobot_RGBLCD1602*.
-4. Ouvrir `firmware/esp32_body/esp32_body.ino`, Téléverser.
-5. Moniteur série à 115200, fin de ligne « Nouvelle ligne » : on voit `READY`. Taper `HELP`.
+| PC → ESP32 | Values |
+|---|---|
+| `FACE <mood>` | `neutral` `happy` `angry` `sad` `tired` `listening` `thinking` `talking` (unknown → `neutral`) |
+| `MOVE <gesture>` | `wave` `nod` `shake` `flex` `rest` (unknown → ignored) |
+| `TALK <1\|0>` | robot starts / stops talking: eyes bounce and the mouth animates on top of the mood. Any `FACE` resets it (except `FACE talking`) |
+| `SAY <text>` | message on the LCD for 4 s, then back to the mouth (ready on the ESP32, not sent by the brain yet) |
 
-Le warning `"DEFAULT" redefined` vient de la bibliothèque RoboEyes : il est sans danger.
+| ESP32 → PC | When |
+|---|---|
+| `READY` | at boot (and in reply to `PING`) |
+| `BTN` | button pressed |
+| `# ...` | info for humans; ignored by the brain |
 
-Vérifié : compile pour la Nano ESP32 (core 2.0.18, RoboEyes 1.1.1, Adafruit ST7735 1.12.0, DFRobot_RGBLCD1602 2.0.1), en mode normal et en `MODE_TEST`. Pas encore testé sur le robot complet.
+Extra commands (not used by the brain): `LOOK <N|NE|E|SE|S|SW|W|NW|C>`, `LAUGH`, `CONFUSED`, `BLINK`, `ROT` (rotate 180°), `MIRE` (test pattern), `POS`, `MOUTH <name>`, `PING`, `HELP`.
 
-LCD vide : vérifier SDA/SCL (A4/A5). Texte OK mais le fond ne change pas de couleur : mauvaise adresse RGB. Notre module est en `0x2D` ; d'autres versions utilisent `0x60` ou `0x6B` (`LCD_RGB_ADDR` dans `config.h`).
+With `MODE_TEST` enabled in `config.h`: `<id> <position>`, e.g. `1 512` (0–1023, without the UP/DOWN limits, to find them).
 
-## Tester depuis le PC
+## The face
 
-```powershell
+The eyes (TFT) and the mouth (LCD) follow the `FACE` sent by the brain. The mood colour is shared by the eyes and the LCD backlight.
+
+| `FACE` | Mouth | Colour |
+|---|---|---|
+| `neutral` | flat line | cyan |
+| `happy` | smile | yellow |
+| `angry` | teeth | red |
+| `sad` | frown | blue |
+| `tired` | asleep (zZz) | dark teal |
+| `listening` | round "oh" | aqua |
+| `thinking` | sceptical, sideways | purple |
+| `talking` | neutral + talking | cyan |
+
+- **Transition:** the mouth closes for 0.12 s before showing the new mood; the backlight fades to the new colour in 0.4 s.
+- **Talking** (`TALK 1` or `FACE talking`): the mouth alternates randomly between the mood's mouth and three openings every 0.11–0.22 s, so an angry robot talks with its angry mouth.
+- **Boot:** "Hi there! / Waking up..." for 2.5 s. **Button:** "I'm listening" for 2 s (and `BTN` to the brain).
+
+Mouth shapes live in the `FORMES` and `PAROLE` tables in `mouth.cpp` (2 lines of 16 characters each). Messages, durations and the LCD address are in `config.h`.
+
+## The ears
+
+Each ear has three raw positions (0–1023) in `config.h`: centre (rest), up, down. Gestures are written in % in `ears.cpp` (100 = up, 0 = centre, −100 = down), so they follow automatically if the limits change. The ears never go past their limits.
+
+| Gesture | Movement | Triggered by the agent's `set_mood` |
+|---|---|---|
+| `nod` | both ears flap together | `happy` |
+| `shake` | ears alternate | `angry` |
+| `wave` | left ear waves alone | |
+| `flex` | ears up for 1.5 s, then back | |
+| `rest` | both ears droop forward (≈ 0.75 s) and stay down until the next non-sad `FACE` | `sad` |
+
+Movement is rate-limited: every 20 ms an ear moves at most 10 units toward its target (≈ 150°/s), so the servos never jump.
+
+## Build and flash (Arduino IDE)
+
+1. **Board:** Arduino Nano ESP32.
+2. **Tools → Pin Numbering → By GPIO number (legacy)** (the build stops with a reminder otherwise).
+3. **Libraries** (Library Manager):
+   - [FluxGarage RoboEyes](https://github.com/FluxGarage/RoboEyes) for the animated eyes
+   - Adafruit ST7735 and ST7789 Library, with Adafruit GFX and Adafruit BusIO, for the TFT
+   - DFRobot_RGBLCD1602 for the LCD mouth
+4. Open `firmware/esp32_body/esp32_body.ino`, upload.
+5. Serial monitor at 115200, line ending "Newline": you see `READY`. Type `HELP`.
+
+Tested with ESP32 core 2.0.18, RoboEyes 1.1.1, Adafruit ST7735 1.12.0, DFRobot_RGBLCD1602 2.0.1. The `"DEFAULT" redefined` warning comes from RoboEyes and is harmless.
+
+If the LCD shows text but the backlight colour never changes, the RGB address is wrong: ours is `0x2D`, other versions use `0x60` or `0x6B` (`LCD_RGB_ADDR` in `config.h`).
+
+## Test from the PC
+
+```bash
 pip install pyserial
 python firmware/tools/body_console.py
 ```
 
-Taper `happy`, `nod`, `demo` (tous les visages puis tous les gestes) ou une commande brute (`LOOK NE`, `SAY Coucou|toi`, `MOUTH rire`). Fermer le Moniteur série d'Arduino avant : un seul programme peut ouvrir le port.
+Type `happy`, `nod`, `demo` (every face then every gesture) or a raw command (`LOOK NE`, `SAY Hello|you`, `MOUTH rire`). Close the Arduino serial monitor first: only one program can open the port.
 
-## Brancher sur le brain
+## Connect to the brain
 
-Le brain ouvre le port donné par `BODY_PORT` dans `.env` (sous Windows : `COMx`). Fermer la console et le Moniteur série avant de lancer le brain. `MODE_TEST` peut rester activé : le brain n'envoie jamais de ligne commençant par un chiffre.
+The brain opens the port set in `BODY_PORT` in `.env` (`COMx` on Windows, `/dev/cu.usbmodem…` on macOS). Close the console and the serial monitor before starting the brain.
