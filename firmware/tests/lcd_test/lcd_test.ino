@@ -1,8 +1,8 @@
 #include <Wire.h>
 #include "DFRobot_RGBLCD1602.h"
 
-// Mets ici l'adresse qui a marché à ton test (0x60, 0x2D ou 0x6B)
-DFRobot_RGBLCD1602 lcd(0x60, 16, 2);
+// Adresse du rétroéclairage RGB : 0x2D pour notre module (couleurs testées). Autres versions : 0x60 ou 0x6B
+DFRobot_RGBLCD1602 lcd(0x2D, 16, 2);
 
 // Briques personnalisées (5x8 pixels)
 byte BAS[8]   = {0x00,0x00,0x00,0x00,0x1F,0x1F,0x1F,0x1F}; // '_'

@@ -49,7 +49,7 @@ constexpr uint8_t EYE_W = 46, EYE_H = 56, EYE_R = 12;
 constexpr int     EYE_GAP = 14;
 
 // ---------- LCD 1602 RGB DFRobot (la bouche), I2C : SDA = A4, SCL = A5, VCC = 3V3 ----------
-constexpr uint8_t  LCD_RGB_ADDR    = 0x60;   // celle qui a marché dans tests/lcd_test (sinon 0x2D ou 0x6B)
+constexpr uint8_t  LCD_RGB_ADDR    = 0x2D;   // rétroéclairage RGB de notre module (testé : couleurs OK). Autres versions : 0x60 ou 0x6B
 constexpr uint16_t LCD_FONDU_MS    = 400;    // fondu de la couleur du fond entre deux humeurs
 constexpr uint16_t LCD_TRANSITION_MS = 120;  // bouche "fermée" entre deux humeurs
 constexpr uint16_t LCD_PAROLE_MIN_MS = 110;  // parole : durée d'une forme de bouche, au hasard

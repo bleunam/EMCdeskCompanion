@@ -124,7 +124,7 @@ Les gestes sont écrits en % dans `ears.cpp` : 100 = HAUT, 0 = CENTRE, -100 = BA
 | D1 (TX) | Waveshare TX (UART) | testé : marche sans inverser |
 | D0 (RX) | Waveshare RX (UART) | |
 | GND (2e broche) | Waveshare GND (UART) | masse commune obligatoire |
-| A4 (SDA) | LCD SDA | I2C, adresse RGB `0x60` |
+| A4 (SDA) | LCD SDA | I2C, adresse RGB `0x2D` (texte : `0x3E`, géré par la bibliothèque) |
 | A5 (SCL) | LCD SCL | |
 | 3V3 | LCD VCC | |
 | GND | LCD GND | |
@@ -145,7 +145,7 @@ Le warning `"DEFAULT" redefined` vient de la bibliothèque RoboEyes : il est san
 
 Vérifié : compile pour la Nano ESP32 (core 2.0.18, RoboEyes 1.1.1, Adafruit ST7735 1.12.0, DFRobot_RGBLCD1602 2.0.1), en mode normal et en `MODE_TEST`. Pas encore testé sur le robot complet.
 
-LCD tout blanc ou vide : vérifier SDA/SCL (A4/A5), puis l'adresse `LCD_RGB_ADDR` dans `config.h` (`0x60`, `0x2D` ou `0x6B` selon la version du module).
+LCD vide : vérifier SDA/SCL (A4/A5). Texte OK mais le fond ne change pas de couleur : mauvaise adresse RGB. Notre module est en `0x2D` ; d'autres versions utilisent `0x60` ou `0x6B` (`LCD_RGB_ADDR` dans `config.h`).
 
 ## Tester depuis le PC
 
