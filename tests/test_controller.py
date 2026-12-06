@@ -87,3 +87,32 @@ def test_stop_ends_loop_when_idle():
     stop.set()
     thread.join(1)
     assert not thread.is_alive()
+
+
+# --- a phone event during a conversation goes to that conversation instead of being dropped ---
+
+def test_phone_event_while_busy_goes_to_running_conversation():
+    seen = []
+    c = Controller(lambda t: None)
+    c._running = True                      # a conversation is on
+    c.live.attach(seen.append)
+    assert c.submit(Trigger("app_open", "Instagram")) is True
+    assert seen == [Trigger("app_open", "Instagram")]
+    assert c.submit(Trigger("talk")) is False  # only phone events are passed on
+    assert seen == [Trigger("app_open", "Instagram")]
+
+
+def test_phone_event_while_busy_without_listener_is_dropped():
+    c = Controller(lambda t: None)
+    c._running = True
+    assert c.submit(Trigger("app_open", "Instagram")) is False
+    c.live.attach(lambda t: None)
+    c.live.detach()
+    assert c.submit(Trigger("app_open", "Instagram")) is False
+
+
+def test_failing_listener_counts_as_dropped():
+    c = Controller(lambda t: None)
+    c._running = True
+    c.live.attach(lambda t: 1 / 0)
+    assert c.submit(Trigger("app_open", "Instagram")) is False

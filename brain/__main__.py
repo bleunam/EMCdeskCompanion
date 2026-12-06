@@ -62,7 +62,7 @@ def _run_robot(cfg: Config, vault: Vault, body: Body, first: Trigger | None, app
     def runner(trigger: Trigger) -> None:
         print(f"[brain] starting conversation: {trigger}", flush=True)
         try:
-            run_conversation(cfg, vault, body, trigger)
+            run_conversation(cfg, vault, body, trigger, live=controller.live)
         finally:
             print(ready, flush=True)
 
@@ -79,8 +79,8 @@ def _run_robot(cfg: Config, vault: Vault, body: Body, first: Trigger | None, app
             if trigger is None:
                 print(f"[keys] unknown key {line.strip()!r}. {KEY_HELP.format(app=app)}", flush=True)
                 continue
-            if trigger.kind == "app_open" and not controller.busy:
-                vault.log_phone(app, datetime.now())  # same as a real phone event
+            if trigger.kind == "app_open":
+                vault.log_phone(app, datetime.now())  # same as a real phone event, even mid-conversation
             controller.submit(trigger)
 
     threading.Thread(target=keyboard, name="keyboard", daemon=True).start()
