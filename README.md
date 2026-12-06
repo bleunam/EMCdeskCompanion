@@ -1,113 +1,133 @@
-# EMCdeskCompanion
+# EMC Desk Companion
 
-Hackathon Karlsruhe: a desk companion robot that keeps your Obsidian second brain and holds you accountable.
+**A desk robot that runs your second brain and won't let you lie to yourself.**
 
-- Design: [docs/design.md](docs/design.md)
-- Build plan and task split: [docs/plan.md](docs/plan.md)
+You talk to it during the day. It turns what you say into a clean Obsidian vault, remembers what you promised, notices when you open Instagram instead of working, and calls you out, with a face, ears and a voice.
 
-## Setup (macOS)
+**Team Munchner Frenchies** · Personal Companion track · KA:IGNITE 2026, KIT nova makerspace, Karlsruhe
 
-```bash
-brew install python@3.12 portaudio
-python3.12 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env   # then fill in keys
+<p align="center">
+  <img src="docs/images/robot-front.jpg" width="420" alt="The EMC Desk Companion robot: white 3D-printed body, blue eyes on a screen, LCD mouth lit blue, two ears">
+</p>
+
+## 🎬 Demo video
+
+**▶ [Watch the 2-minute demo on YouTube](VIDEO_LINK)**
+
+## The problem
+
+We all have the same day: too many things at once, a notes app nobody keeps up to date, goals we set on Monday and forget by Wednesday, and a phone that eats the gaps. Productivity apps are easy to ignore. A friend at your desk who asks "you said you'd order the servo, did you?" is not.
+
+## What it does
+
+We focused on three things:
+
+1. **Multitasking without losing track.** You just talk while you work. The robot logs what you did, what you decided and what you promised, so nothing has to be written down by hand.
+2. **A second brain that is easy and efficient.** Everything lands as clean Markdown in your Obsidian vault: a daily note with a timestamped log, a list of commitments with due dates, a profile of what matters to you, all linked so the Obsidian graph grows on its own.
+3. **A coach for your goals.** It remembers your commitments and holds you to them. It starts conversations by itself:
+   - **Morning briefing:** your top three for the day, from your open commitments and yesterday's notes.
+   - **Phone events:** open Instagram and an iPhone Shortcut pings the robot, which turns angry and asks why ("Instagram again, 4th time today. The servo is still not ordered.").
+   - **Evening review:** what got done, what didn't, with today's real phone counts; it moves deadlines with you when that's honest.
+
+It teases excuses, never the person, and drops the act and becomes supportive when you say you're having a rough day.
+
+## The body
+
+<p align="center">
+  <img src="docs/images/robot-back.jpg" width="260" alt="Back of the robot with screws and the talk button">
+  <img src="docs/images/robot-top-ears.jpg" width="260" alt="Top view showing the two ears on their servos">
+  <img src="docs/images/electronics-servos.jpg" width="340" alt="ESP32, Waveshare servo board and two SCS0009 servos on the bench">
+</p>
+
+- **Eyes:** a 1.8" TFT screen with animated eyes ([FluxGarage RoboEyes](https://github.com/FluxGarage/RoboEyes)), coloured by mood.
+- **Mouth:** a 1602 RGB LCD whose shapes and backlight follow the mood, and which animates while the robot speaks.
+- **Ears:** two Feetech SCS0009 serial servos. They nod when it's happy, shake when it's angry and droop when it's sad.
+- **Talk button** on the back.
+- **Arduino Nano ESP32** drives all of it, receiving short commands (`FACE angry`, `MOVE shake`, `TALK 1`) from the laptop over USB.
+- **Shell:** designed in Fusion 360 and 3D-printed in PLA during the hackathon ([3D files](3Dbody/)).
+
+Moods: neutral, happy, angry, sad, tired, listening, thinking, talking.
+
+→ Wiring diagram, pinout, protocol and libraries: [firmware/README.md](firmware/README.md)
+
+## How it works
+
+```mermaid
+flowchart LR
+    PHONE["iPhone Shortcut<br/>'Instagram opened'"] -- "HTTP POST /event" --> BRAIN
+    KEY["Talk button / keyboard"] --> BRAIN
+    CLOCK["Scheduler<br/>morning / evening"] --> BRAIN
+    subgraph LAPTOP["Laptop"]
+      BRAIN["Python brain<br/>(one conversation at a time)"]
+      VAULT[("Obsidian vault<br/>Markdown")]
+      BRAIN <-- "client tools<br/>read / write notes" --> VAULT
+    end
+    BRAIN <-- "voice over websocket<br/>+ context + tool calls" --> EL["ElevenLabs Agent<br/>speech-to-text · Claude Haiku · voice"]
+    BRAIN -- "USB serial<br/>FACE / MOVE / TALK" --> BODY["ESP32 body<br/>eyes · mouth · ears"]
+    BODY -- "BTN" --> BRAIN
 ```
 
-Run the tests:
+1. Something triggers a conversation: the button, a phone event, or the morning/evening schedule.
+2. The brain reads the vault and builds the context for this conversation: your profile, open commitments, today's and yesterday's notes, and why the conversation started.
+3. It opens a voice conversation with the **ElevenLabs agent** and sets the opening line for that trigger.
+4. While you talk, the agent calls **tools** that run locally on the laptop and write to Obsidian, and sets the robot's mood, which the ESP32 turns into eyes, mouth and ears.
 
-```bash
-pytest -v
-```
+### Why ElevenLabs Agents is at the heart of it
 
-## Run the brain
+The ElevenLabs Conversational AI agent is the robot's voice and its conversational brain. It handles the whole real-time loop in one place: speech-to-text, the LLM (Claude Haiku 5.5, fast enough for natural turn-taking), and a natural, expressive text-to-speech voice ("Wyman", a relaxed conversational library voice that fits the tough-coach character). That gave us a fluid spoken conversation in a hackathon weekend instead of stitching three APIs and handling turn-taking ourselves.
 
-```bash
-python -m brain --text                                  # one typed conversation, no audio
-python -m brain --text --trigger app_open --app Instagram  # logs a Instagram open, robot opens with it
-python -m brain --text --trigger evening                # evening review in text
-python -m brain                                         # the robot: Enter or the button = talk
-python -m brain --no-body                               # same, FakeBody even if BODY_PORT is set
-python -m brain --trigger morning                       # robot mode, starts with the morning briefing
-```
+What we built on top of it:
 
-Text mode ends on `/quit`, end of input, or when the agent hangs up. It needs the agent's **Text only** override enabled (Security → Overrides): the brain sends `{"conversation": {"text_only": true}}` because the SDK's own top-level flag is ignored by the server, and without it typed lines get no answer and TTS minutes are spent.
+- **9 client tools executed locally:** `log_to_daily`, `add_commitment`, `complete_commitment`, `reschedule_commitment`, `search_notes`, `read_note`, `update_profile`, `log_briefing`, `set_mood`. The agent decides what is worth saving; the laptop writes the Markdown. Your notes never leave your machine except as conversation context.
+- **Dynamic variables** injected at the start of each conversation (`now`, `trigger`, `profile`, `open_commitments`, `today`, `yesterday`), so the agent knows your day before it says a word.
+- **Per-trigger first message** override, so the robot opens differently for the morning briefing, the evening review or the 4th Instagram open.
+- **`set_mood`** links the voice to the body: when the agent gets angry, proud or sad, the face and ears follow.
+- **End call** tool, so the robot hangs up by itself once the point is made.
+- **Prompt and personality as code:** [`agent/prompt.md`](agent/prompt.md), [`agent/personality.md`](agent/personality.md) and [`agent/tools.json`](agent/tools.json) are the source of truth, pushed to the agent with `scripts/sync_agent.py` and `scripts/sync_tools.py`.
+- **Half-duplex audio with a noise gate:** the mic is muted while the robot speaks, and room chatter below a threshold is ignored, so it works in a noisy makerspace.
 
-Robot mode prints `Ready. Enter = talk, m = morning, e = evening, i = Instagram opened. Events on :8765`. Type the letter, then Enter, to start that conversation (handy for the demo: `m`, then a few `i`/Enter talks, then `e`). It runs one conversation at a time and ends it when the robot hangs up, when you stay quiet for 20 s after its reply, or after 3 min. Then it prints `Ready` again. Ctrl-C quits.
+## Built during the hackathon
 
-## ElevenLabs agent
+<p align="center">
+  <img src="docs/images/printing-plates.jpg" width="220" alt="Front and back plates and ears printing on a Prusa Core One">
+  <img src="docs/images/printing-body.jpg" width="220" alt="Main body shell printing">
+  <img src="docs/images/assembled-shell.jpg" width="220" alt="Assembled shell with screws">
+  <img src="docs/images/prototype-wiring.jpg" width="220" alt="First prototype: ESP32, screen and servo wired on the table">
+</p>
 
-The agent is created once by hand in the ElevenLabs dashboard; after that, only the prompt changes, through `scripts/sync_agent.py`.
+From breadboard prototype to printed, assembled robot in three days: Fusion 360 design, Prusa Core One prints, wiring and soldering at the makerspace, ESP32 firmware, and a Python brain with tests (`pytest`).
 
-Source of truth in the repo:
-- `agent/prompt.md`: base behaviour, with the six `{{variables}}` the brain fills in (`now`, `trigger`, `profile`, `open_commitments`, `today`, `yesterday`)
-- `agent/personality.md`: the character, swappable
-- `agent/tools.json`: the 9 client tools (names and parameter names must match `brain/tools.py`; `tests/test_agent_files.py` checks that)
+## What's next
 
-### One-time dashboard setup
+Our first step toward a real product: **a device you set up next to your Obsidian vault and leave on your desk.**
 
-1. Create the agent. LLM: a fast Claude Haiku model. Voice: from the voice library (never a clone of a real person). Language: English.
-2. First message: `Yeah? What's up.`
-3. Tools: for each entry in `agent/tools.json`, add a **Client** tool with the same name, description, parameters and *Wait for response* (on for all except `set_mood`). Attach all 9. Enable the **End call** system tool. (Or run `python scripts/sync_tools.py`, below.)
-4. Security → Overrides: enable **First message** (`agent.first_message`) and **Text only** (`conversation.text_only`).
-5. Dynamic variables: add test placeholders for `now`, `trigger`, `profile`, `open_commitments`, `today`, `yesterday` so the dashboard test chat works.
-6. Advanced: turn on **Disable first message interruptions**.
-7. Copy the agent id into `.env` as `AGENT_ID`, then push the prompt:
-   ```bash
-   python scripts/sync_agent.py            # prints "Synced prompt (N chars)" and the attached tools
-   python scripts/sync_agent.py --dry-run  # just print the prompt
-   ```
+- **A built-in microphone.** We had none for the robot during the event (we asked at the parts desk more than five times and searched among participants), so today it listens through the laptop's mic.
+- **A Raspberry Pi inside the body** that becomes the computer: the brain runs on the robot itself, no laptop needed.
+- Real screen-time data instead of app-open events, a camera to notice when you're scrolling, and messages on the LCD (`SAY` is already in the firmware).
 
-The sync re-sends the agent's current `tool_ids` with the prompt and checks afterwards that the 9 client tools and End call are still attached (it exits with a warning if not).
+## Repository
 
-When `agent/tools.json` changes (a new tool, a new description), push it with `python scripts/sync_tools.py` (`--dry-run` first): it updates the attached tools by name, creates and attaches missing ones, and gives End call its description.
-
-Values used (set up on 2026-12-05 through the ElevenLabs MCP server instead of by hand; same settings as the steps above):
-- Agent: `EMC Desk Companion`, `AGENT_ID=agent_4701m91ys1nke438bdybdexw0mn4` (in Manuel's ElevenLabs workspace; an API key from that workspace is needed to use it)
-- LLM: `claude-haiku-5-5`, reasoning effort `low` (was `none`; with `none` it sometimes spoke its reasoning out loud before its real line, 2026-12-06; `low` adds about 1 s to the first reply of a turn; `minimal` is not supported for this model)
-- Tools: every client tool has `pre_tool_speech: off` (in `agent/tools.json`), so the robot never speaks before a save and then again after it
-- Voice: library voice "Wyman - Conversational, Relaxed, Podcast" (`OF8aycveTXJGiYWzf5IN`), TTS `eleven_v4_turbo`, chosen 2026-12-05 for the tough-coach personality (replaced the workspace default `cjVigY5qzO86Huf0OWal`)
-- Tools: the 9 client tools from `agent/tools.json` + End call (`log_briefing` and `reschedule_commitment` added 2026-12-05 with `sync_tools.py`); overrides `first_message` and `text_only` enabled; first-message interruptions disabled
-- First sync kept the 7 tools and End call attached: yes (2026-12-05, `Synced prompt (5446 chars)`, `Client tools attached: 7 | system tools: end_call`)
-
-## Events: iPhone Shortcut and manual triggers
-
-The brain listens on `0.0.0.0:8765` (`HTTP_PORT`). Laptop and iPhones must be on the same network (the demo phone's hotspot).
-
-| Request | Effect |
+| Folder | Contents |
 |---|---|
-| `POST /event` `{"type": "app_open", "app": "Instagram"}` | Logs `Opened Instagram` under `## Phone`; starts a conversation unless one is running or the cooldown (`EVENT_COOLDOWN_MIN`, `0` = off) hasn't passed. Replies `{"logged": true, "count": n, "triggered": bool}` |
-| `POST /trigger/{morning,evening,talk}` | Starts that conversation now. Replies `{"triggered": bool}` |
-| `GET /health` | `ok` |
+| [`brain/`](brain/) | Python brain: vault, context, tools, voice, controller, events, scheduler, body link |
+| [`agent/`](agent/) | ElevenLabs agent prompt, personality and tool definitions |
+| [`firmware/`](firmware/) | ESP32 firmware, hardware tests, wiring and protocol |
+| [`3Dbody/`](3Dbody/) | STL / 3MF files of the printed body |
+| [`vault_seed/`](vault_seed/) | Demo Obsidian vault with a few days of history |
+| [`scripts/`](scripts/) | Agent sync, demo vault reset, fake phone events |
+| [`tests/`](tests/) | Python tests |
+| [`docs/`](docs/) | [Setup and usage](docs/setup.md), [design](docs/design.md), [build plan](docs/plan.md) |
 
-Without a phone (also the stage fallback):
+**Run it:** see [docs/setup.md](docs/setup.md) (Python 3.12, an ElevenLabs API key and agent, optional ESP32 on USB). `python -m brain --text` runs a typed conversation with no hardware at all.
 
-```bash
-python scripts/fake_events.py Instagram              # one app-open event
-curl -X POST localhost:8765/trigger/evening       # skip waiting for 20:00
-```
+## Team
 
-### iPhone Shortcut (once per phone)
+Munchner Frenchies:
 
-1. Find the laptop's IP: `ipconfig getifaddr en0`.
-2. On the iPhone: **Shortcuts → Automation → New Automation → App**. Pick **Instagram**, choose **Is Opened**, and **Run Immediately** (not "Ask Before Running"). Next.
-3. **New Blank Automation → Add Action → Get Contents of URL**:
-   - URL: `http://<laptop-ip>:8765/event`
-   - Show More → Method: **POST**
-   - Request Body: **JSON**; add a Text field `type` = `app_open` and a Text field `app` = `Instagram`.
-4. Save. Open Instagram: the brain's terminal shows the POST and today's daily note gets `- HH:MM Opened Instagram` under `## Phone`.
+- Côme Degy
+- Elsa Lassus
+- Manuel Giordana pi
 
-If nothing arrives, check that the phone and laptop are on the same hotspot, the macOS firewall allows incoming connections for Python, and `curl http://<laptop-ip>:8765/health` works from another device. (Not verified on a real phone yet.)
+## Credits
 
-Morning (`MORNING_TIME`, default 08:30) and evening (`EVENING_TIME`, default 20:00) briefings start by themselves once per day, only in the 10 minutes after their time; if the robot wasn't running then, that briefing is skipped (start it by hand with `m` / `e`).
-
-## Demo vault
-
-`vault_seed/` holds the demo history: `Me.md`, `Commitments.md` (2 done, 2 open, one overdue), `Projects/Robot arm.md` and three daily notes with logs and Instagram opens. Set `VAULT_PATH` in `.env` to a folder used only for the demo, then:
-
-```bash
-python scripts/reset_vault.py          # shows the target, asks y/N
-python scripts/reset_vault.py --yes    # before a rehearsal or the demo
-```
-
-It deletes everything in `VAULT_PATH` except `.obsidian/` and copies the seed in. Dates are shifted automatically so the three daily notes are the three days before today (or before `--as-of YYYY-MM-DD`) and today's note starts empty; no renaming by hand. It refuses `/`, your home folder, the repo and any git repository.
+[ElevenLabs Agents](https://elevenlabs.io/conversational-ai) (voice and conversation) · Claude Haiku (LLM inside the agent) · [Obsidian](https://obsidian.md) · [FluxGarage RoboEyes](https://github.com/FluxGarage/RoboEyes) · Adafruit ST7735 / GFX / BusIO · DFRobot_RGBLCD1602 · Feetech SCS servos · KIT nova makerspace and the KA:IGNITE team.
