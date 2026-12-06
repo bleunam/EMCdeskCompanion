@@ -1,4 +1,6 @@
-from brain.audio import MuteClock
+from array import array
+
+from brain.audio import HalfDuplexAudio, MuteClock, rms
 
 
 def test_not_muted_initially():
@@ -103,3 +105,39 @@ def test_muted_mic_sends_silence(monkeypatch):
     clock.extend(32000, now=time.monotonic())
     audio._gated(b"\x05\x05")
     assert sent == [b"\x05\x05", b"\x00\x00"]
+
+
+def _pcm(amplitude: int, n: int = 4000) -> bytes:
+    return array("h", [amplitude if i % 2 else -amplitude for i in range(n)]).tobytes()
+
+
+def test_rms_of_silence_and_square_wave():
+    assert rms(b"") == 0.0
+    assert rms(_pcm(0)) == 0.0
+    assert rms(_pcm(1000)) == 1000.0
+
+
+def test_loud_unmuted_chunk_reports_voice():
+    heard, sent = [], []
+    a = HalfDuplexAudio(on_voice=heard.append, voice_rms=300)
+    a._input_callback = sent.append
+    a._gated(_pcm(50))      # room noise
+    a._gated(_pcm(1200))    # someone talking
+    assert heard == [1200.0]
+    assert len(sent) == 2
+
+
+def test_muted_chunk_never_counts_as_voice():
+    heard, sent = [], []
+    clock = MuteClock()
+    a = HalfDuplexAudio(on_voice=heard.append, clock=clock, voice_rms=300)
+    a._input_callback = sent.append
+    clock.extend(32000, now=time.monotonic())  # the robot is talking
+    a._gated(_pcm(5000))
+    assert heard == []
+    assert sent == [b"\x00" * 8000]
+
+
+def test_voice_threshold_from_env(monkeypatch):
+    monkeypatch.setenv("VOICE_RMS", "800")
+    assert HalfDuplexAudio().voice_rms == 800.0

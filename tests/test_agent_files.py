@@ -43,6 +43,9 @@ def test_tool_schema_is_valid_client_tool(tool):
     ToolRequestModelToolConfig_Client.model_validate(tool)
     assert tool["type"] == "client"
     assert tool["expects_response"] is (tool["name"] != "set_mood")
+    # Our tools run locally in milliseconds. With "auto" the agent sometimes spoke before the call
+    # and then again after the result: the same line twice (voice test 2026-12-06).
+    assert tool["pre_tool_speech"] == "off"
     params = tool["parameters"]
     assert params["type"] == "object"
     assert set(params["required"]) == set(params["properties"])

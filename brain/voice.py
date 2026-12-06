@@ -23,6 +23,7 @@ IDLE_S = 20.0  # silence fallback when the agent doesn't call end_call
 AFTER_LINE_S = 12.0  # ...but always leave this long to answer the robot's latest line (re-prompts too)
 MAX_QUIET_S = 45.0  # ...and end anyway after this long without the user saying anything
 GOODBYE_S = 2.0  # after a spoken goodbye, this much quiet ends the call even without end_call
+VOICE_HOLD_S = 4.0  # someone talked into the mic this recently: the silence fallback waits
 POLL_S = 0.25
 
 _GOODBYE = re.compile(
@@ -57,6 +58,9 @@ class IdleTimer:
         self._waiting_for_reply = True
         self._goodbye = False
         self._goodbye_done: float | None = None  # when the robot finished saying goodbye
+        self._last_voice: float | None = None  # last loud mic chunk (the turn may still be open)
+        self.last_voice_level = 0.0
+        self.held_by_voice = False  # the fallback would have ended the call, but someone was talking
 
     def speaking_changed(self, speaking: bool, now: float) -> None:
         with self._lock:
@@ -76,6 +80,13 @@ class IdleTimer:
             self._goodbye = False
             self._goodbye_done = None
 
+    def voice_heard(self, now: float, level: float = 0.0) -> None:
+        """The mic picked up someone talking. Until they stop, the server can't close the user's
+        turn (no transcript arrives), so the silence fallback must not hang up on them."""
+        with self._lock:
+            self._last_voice = now
+            self.last_voice_level = level
+
     def goodbye_heard(self, now: float) -> None:
         """The robot said goodbye: once it stops talking, a short silence is enough to end."""
         with self._lock:
@@ -91,10 +102,13 @@ class IdleTimer:
             if self._since is None:
                 return False
             quiet = now - self._since
-            if quiet > self.max_quiet_s:
-                return True
             since_line = now - (self._last_line_end if self._last_line_end is not None else self._since)
-            return quiet > self.idle_s and since_line > self.after_line_s
+            if not (quiet > self.max_quiet_s or (quiet > self.idle_s and since_line > self.after_line_s)):
+                return False
+            if self._last_voice is not None and now - self._last_voice < VOICE_HOLD_S:
+                self.held_by_voice = True
+                return False
+            return True
 
 
 class ConversationFace:
@@ -216,9 +230,18 @@ def _text_loop(conv: Conversation, done: threading.Event) -> None:
 def _wait_voice(done: threading.Event, idle: IdleTimer, max_seconds: float) -> None:
     """Until the agent hangs up, the user stays quiet for IDLE_S, or the hard cap is reached."""
     deadline = time.monotonic() + max_seconds
+    told = False
     while not done.wait(min(POLL_S, max_seconds)):
         now = time.monotonic()
-        if idle.expired(now):
+        expired = idle.expired(now)
+        if idle.held_by_voice and not told:
+            told = True
+            print(
+                f"[voice] still hearing someone talk (mic level {idle.last_voice_level:.0f}), "
+                "keeping the call open until they stop",
+                flush=True,
+            )
+        if expired:
             print("[voice] quiet after the robot's last line, ending the conversation", flush=True)
             return
         if now >= deadline:
@@ -259,7 +282,9 @@ def run_conversation(
             ElevenLabs(api_key=cfg.elevenlabs_api_key),
             cfg.agent_id,
             requires_auth=True,
-            audio_interface=None if text_mode else HalfDuplexAudio(on_speaking_change=on_speaking_change),
+            audio_interface=None if text_mode else HalfDuplexAudio(
+                on_speaking_change=on_speaking_change, on_voice=lambda level: idle.voice_heard(time.monotonic(), level)
+            ),
             config=_initiation_data(vault, trigger, datetime.now(), text_mode),
             client_tools=build_client_tools(make_handlers(vault, face)),
             callback_agent_response=_print_agent if text_mode else on_agent_response,

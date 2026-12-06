@@ -4,6 +4,7 @@
     "name": "log_to_daily",
     "description": "Save one short fact to today's daily log, without asking first. Use it for things worth remembering later: what the user did, decided, finished, who they met, problems, excuses, reasons they gave. One fact per call, written in third person past or present tense, e.g. 'Call with a teammate about the arm: servo too weak.' Do not log small talk or things already in today's note.",
     "expects_response": true,
+    "pre_tool_speech": "off",
     "parameters": {
       "type": "object",
       "properties": {
@@ -22,6 +23,7 @@
     "name": "log_briefing",
     "description": "Write the one-line summary of a briefing under today's Briefings section. Call it once at the end of every morning briefing (e.g. 'Top three: order the servo, finish the slides, gym.') and every evening review (e.g. 'Evening review: 1 of 2 done, servo moved to Monday, 4 Instagram opens.').",
     "expects_response": true,
+    "pre_tool_speech": "off",
     "parameters": {
       "type": "object",
       "properties": {
@@ -40,6 +42,7 @@
     "name": "add_commitment",
     "description": "Save a promise the user made (something they will do by a date). Only call this after the user said yes to saving it. Returns the new commitment id.",
     "expects_response": true,
+    "pre_tool_speech": "off",
     "parameters": {
       "type": "object",
       "properties": {
@@ -63,6 +66,7 @@
     "name": "complete_commitment",
     "description": "Tick an open commitment as done once the user confirms they did it. Use the id from the open commitments list (the ^c3 at the end of a line means id c3).",
     "expects_response": true,
+    "pre_tool_speech": "off",
     "parameters": {
       "type": "object",
       "properties": {
@@ -81,6 +85,7 @@
     "name": "reschedule_commitment",
     "description": "Move an open commitment to a new due date when the user says it will happen later (or earlier) than planned, e.g. 'the servo will be Monday now'. Use this instead of adding a duplicate. Ask first, like add_commitment, unless the user stated the new date themselves.",
     "expects_response": true,
+    "pre_tool_speech": "off",
     "parameters": {
       "type": "object",
       "properties": {
@@ -104,6 +109,7 @@
     "name": "search_notes",
     "description": "Keyword search over all notes (daily logs, commitments, profile). Use it before answering any question about the past that the context above does not cover. Returns up to 5 lines of 'path: snippet'.",
     "expects_response": true,
+    "pre_tool_speech": "off",
     "parameters": {
       "type": "object",
       "properties": {
@@ -122,6 +128,7 @@
     "name": "read_note",
     "description": "Read a whole note when a search snippet is not enough. Long notes are truncated.",
     "expects_response": true,
+    "pre_tool_speech": "off",
     "parameters": {
       "type": "object",
       "properties": {
@@ -140,6 +147,7 @@
     "name": "update_profile",
     "description": "Add a lasting fact about the user to their profile: a goal, a habit they want to build, something they want to be called out on. Only call this after the user said yes to saving it.",
     "expects_response": true,
+    "pre_tool_speech": "off",
     "parameters": {
       "type": "object",
       "properties": {
@@ -158,6 +166,7 @@
     "name": "set_mood",
     "description": "Change the robot's face when your emotion changes. Angry also shakes the head, happy nods, sad rests.",
     "expects_response": false,
+    "pre_tool_speech": "off",
     "parameters": {
       "type": "object",
       "properties": {

@@ -9,15 +9,25 @@ notice it inside the mic callback (its next send fails) and call `stop()` from P
 callback thread. Stopping the stream there waits for that same callback: a deadlock, the brain never
 hears the disconnect and the user has to Ctrl+C. So a stop from the callback thread runs on a helper
 thread, and every stop first lets the queued speech play out (the goodbye isn't cut off).
+
+Voices in the room (voice test 2026-12-06): while people keep talking near the mic, the server never
+closes the user's turn, so no transcript and no reply arrive, and the silence fallback hung up on
+them. The mic callback now reports loud unmuted chunks (`on_voice`), which keeps the call open.
 """
+import math
+import os
 import threading
 import time
+from array import array
 from collections.abc import Callable
 
 from elevenlabs.conversational_ai.default_audio_interface import DefaultAudioInterface
 
 POLL_S = 0.1
 DRAIN_MAX_S = 8.0  # longest we wait for queued speech to finish before stopping
+# Mic level (RMS of 16-bit samples) that counts as someone talking. Room noise is well below,
+# speech near the laptop well above. Tune with VOICE_RMS in .env; the hold message prints the level.
+VOICE_RMS = 300.0
 _NEVER = float("-inf")  # no audio played yet: never muted
 
 
@@ -46,14 +56,26 @@ class MuteClock:
             return max(0.0, self._deadline - now)
 
 
+def rms(chunk: bytes) -> float:
+    """Loudness of a chunk of 16-bit little-endian mono PCM (0 for silence, 32767 at full scale)."""
+    samples = array("h", chunk[: len(chunk) - len(chunk) % 2])
+    if not samples:
+        return 0.0
+    return math.sqrt(sum(x * x for x in samples) / len(samples))
+
+
 class HalfDuplexAudio(DefaultAudioInterface):
     def __init__(
         self,
         on_speaking_change: Callable[[bool], None] | None = None,
         clock: MuteClock | None = None,
+        on_voice: Callable[[float], None] | None = None,
+        voice_rms: float | None = None,
     ) -> None:
         super().__init__()
         self._on_speaking_change = on_speaking_change
+        self._on_voice = on_voice
+        self.voice_rms = voice_rms if voice_rms is not None else float(os.environ.get("VOICE_RMS", VOICE_RMS))
         self._clock = clock or MuteClock()
         self._speaking = False
         self._watch_stop = threading.Event()
@@ -75,6 +97,13 @@ class HalfDuplexAudio(DefaultAudioInterface):
     def _gated(self, chunk: bytes) -> None:
         if self._clock.muted(time.monotonic()):
             chunk = b"\x00" * len(chunk)
+        elif self._on_voice is not None:
+            level = rms(chunk)
+            if level >= self.voice_rms:
+                try:
+                    self._on_voice(level)
+                except Exception as exc:
+                    print(f"[audio] voice callback failed: {exc}")
         self._in_mic_callback.active = True
         try:
             if self._input_callback is not None:
