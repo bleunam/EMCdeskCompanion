@@ -57,7 +57,8 @@ void traiterLigne(String s) {
   if (cmd == "FACE") {
     if (!faceSet(arg)) faceSet("neutral");  // humeur inconnue -> neutral
     mouthMood(arg);                         // bouche + couleur du LCD (inconnue -> neutre)
-    if (!arg.equalsIgnoreCase("sad")) earsCenter();  // oreilles baissées par REST -> remontent
+    if (arg.equalsIgnoreCase("sad")) earsPlay("rest");  // triste -> oreilles tombent vers l'avant
+    else earsCenter();                                  // oreilles baissées par REST -> remontent
   } else if (cmd == "TALK") {
     bool on = arg == "1" || arg.equalsIgnoreCase("on");
     faceTalk(on);
