@@ -6,6 +6,7 @@ Serial protocol (115200 baud, one ASCII line per message):
   ESP32 -> laptop: `READY` on boot, `BTN` when the button is pressed
 """
 import threading
+import time
 from collections.abc import Callable
 from typing import Protocol
 
@@ -53,6 +54,27 @@ class FakeBody:
     def talk(self, on: bool) -> None:
         self._send(f"TALK {1 if on else 0}")
 
+    def check(self, timeout_s: float = 1.5) -> str | None:
+        """PING the board; None when it answers READY, else what went wrong (for a warning).
+
+        Catches a board running another sketch (e.g. the servo test), which silently ignores
+        every FACE/MOVE/TALK line (2026-12-06)."""
+        self._send("PING")
+        heard = b""
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline:
+            try:
+                raw = self._serial.readline()
+            except Exception as exc:
+                return f"could not read from the board ({exc})"
+            if raw.strip() == b"READY":
+                return None
+            if raw.strip():
+                heard = raw.strip()
+        if heard:
+            return f"it answered {heard.decode('ascii', 'replace')[:60]!r} instead of READY: another sketch is flashed"
+        return "no answer to PING: is it booted, with firmware/esp32_body flashed?"
+
     def on_button(self, cb: Callable[[], None]) -> None:
         self._button_cb = cb
 
@@ -85,6 +107,27 @@ class SerialBody:
 
     def talk(self, on: bool) -> None:
         self._send(f"TALK {1 if on else 0}")
+
+    def check(self, timeout_s: float = 1.5) -> str | None:
+        """PING the board; None when it answers READY, else what went wrong (for a warning).
+
+        Catches a board running another sketch (e.g. the servo test), which silently ignores
+        every FACE/MOVE/TALK line (2026-12-06)."""
+        self._send("PING")
+        heard = b""
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline:
+            try:
+                raw = self._serial.readline()
+            except Exception as exc:
+                return f"could not read from the board ({exc})"
+            if raw.strip() == b"READY":
+                return None
+            if raw.strip():
+                heard = raw.strip()
+        if heard:
+            return f"it answered {heard.decode('ascii', 'replace')[:60]!r} instead of READY: another sketch is flashed"
+        return "no answer to PING: is it booted, with firmware/esp32_body flashed?"
 
     def on_button(self, cb: Callable[[], None]) -> None:
         # The reader starts with the first callback so no BTN line is read before someone listens.
@@ -122,7 +165,13 @@ def make_body(port: str | None) -> Body:
     if not port:
         return FakeBody()
     try:
-        return SerialBody(port)
+        body = SerialBody(port)
     except Exception as exc:
         print(f"[body] could not open {port} ({exc}); using FakeBody")
         return FakeBody()
+    problem = body.check()
+    if problem:
+        print(f"[body] WARNING {port}: {problem}. Flash firmware/esp32_body, or the face and arms won't move.")
+    else:
+        print(f"[body] ESP32 ready on {port}")
+    return body
