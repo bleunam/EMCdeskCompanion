@@ -1,6 +1,6 @@
 # Firmware ESP32 : le corps du robot
 
-Le PC fait tout le calcul (voix, IA, vault). L'Arduino Nano ESP32 reçoit des ordres courts par USB, dessine les yeux sur l'écran TFT (vertical), la bouche sur le LCD 1602 RGB, bouge les 2 oreilles (servos SCS0009 via la carte Waveshare) et signale le bouton.
+Le PC fait tout le calcul (voix, IA, vault). L'Arduino Nano ESP32 reçoit des ordres courts par USB, dessine les yeux sur l'écran TFT (horizontal, broches à droite vu de face), la bouche sur le LCD 1602 RGB, bouge les 2 oreilles (servos SCS0009 via la carte Waveshare) et signale le bouton.
 
 ```
 firmware/
