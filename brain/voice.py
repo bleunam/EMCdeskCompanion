@@ -20,6 +20,8 @@ from brain.vault import Vault
 QUIT = "/quit"
 CONNECT_TIMEOUT_S = 10.0
 IDLE_S = 20.0  # silence fallback when the agent doesn't call end_call
+AFTER_LINE_S = 12.0  # ...but always leave this long to answer the robot's latest line (re-prompts too)
+MAX_QUIET_S = 45.0  # ...and end anyway after this long without the user saying anything
 GOODBYE_S = 2.0  # after a spoken goodbye, this much quiet ends the call even without end_call
 POLL_S = 0.25
 
@@ -38,10 +40,17 @@ class IdleTimer:
     """How long the user has been quiet, counted from the end of the robot's reply to them.
 
     The robot's own re-prompts ("You there?") don't restart the count; only the user speaking does.
+    But the user always gets `after_line_s` to answer the robot's latest line, and `max_quiet_s`
+    without the user saying anything ends the call even if the robot keeps re-prompting.
     """
 
-    def __init__(self, idle_s: float = IDLE_S) -> None:
+    def __init__(
+        self, idle_s: float = IDLE_S, after_line_s: float = AFTER_LINE_S, max_quiet_s: float = MAX_QUIET_S
+    ) -> None:
         self.idle_s = idle_s
+        self.after_line_s = after_line_s
+        self.max_quiet_s = max_quiet_s
+        self._last_line_end: float | None = None  # when the robot last stopped talking
         self._lock = threading.Lock()
         self._speaking = False
         self._since: float | None = None  # None until the robot finished its first turn
@@ -52,6 +61,8 @@ class IdleTimer:
     def speaking_changed(self, speaking: bool, now: float) -> None:
         with self._lock:
             self._speaking = speaking
+            if not speaking:
+                self._last_line_end = now
             if self._goodbye:
                 self._goodbye_done = None if speaking else now
             if not speaking and self._waiting_for_reply:
@@ -77,7 +88,13 @@ class IdleTimer:
                 return False
             if self._goodbye_done is not None and now - self._goodbye_done > GOODBYE_S:
                 return True
-            return self._since is not None and now - self._since > self.idle_s
+            if self._since is None:
+                return False
+            quiet = now - self._since
+            if quiet > self.max_quiet_s:
+                return True
+            since_line = now - (self._last_line_end if self._last_line_end is not None else self._since)
+            return quiet > self.idle_s and since_line > self.after_line_s
 
 
 class ConversationFace:
